@@ -25,31 +25,26 @@ export const conflict = (msg) => new AppError(409, 'conflict', msg)
 // a customer looking at a screen. Add a code here as soon as it is seen in
 // the sandbox, so the customer gets a sentence they can act on.
 const BLUUM_MESSAGES = {
+  // Codes below are the ones in Bluum's published error list.
   // Money
-  'BLUM-400-010': { message: 'There is not enough cash in that wallet.', retry: false },
-  'BLUM-400-011': { message: 'That is below the smallest amount allowed.', retry: false },
+  'BLUM-400-028': { message: 'There is not enough cash in that wallet for this, including fees.', retry: false },
+  'BLUM-400-027': { message: 'That could not be sent safely. Please try again.', retry: false },
   // Orders
-  'BLUM-400-004': { message: 'Enter how many units you want.', retry: false },
-  'BLUM-400-016': { message: 'A sale needs a quantity.', retry: false },
-  'BLUM-400-017': { message: 'Those shares have not settled yet, so they cannot be sold today.', retry: false },
-  'BLUM-400-018': { message: 'An amount can only be used for a market buy.', retry: false },
-  'BLUM-400-019': { message: 'That asset cannot be bought in fractions, so enter a quantity.', retry: false },
-  // Bonds
-  'BLUM-400-021': { message: 'Bond orders must be limit orders.', retry: false },
-  'BLUM-400-022': { message: 'Bonds are bought by face value, not by amount.', retry: false },
-  'BLUM-400-023': { message: 'Bond orders last for the day only.', retry: false },
-  'BLUM-400-024': { message: 'That face value is not a multiple the bond allows.', retry: false },
+  'BLUM-400-004': { message: 'Check the order details and try again.', retry: false },
+  'BLUM-400-017': { message: 'You are trying to sell more than you hold that has settled. Shares settle after they are bought, so try a smaller amount or wait.', retry: false },
+  'BLUM-400-031': { message: 'That order is already finished, so it cannot be cancelled.', retry: false },
   // Offerings
-  'BLUM-400-030': { message: 'That is below the smallest application for this offer.', retry: false },
-  'BLUM-400-031': { message: 'The number of units is not a multiple this offer allows.', retry: false },
+  'BLUM-400-041': { message: 'Check the number of units against the minimum and multiple for this offer, and confirm you have read the prospectus.', retry: false },
+  'BLUM-422-004': { message: 'That would take you over the most one investor can apply for in this offer.', retry: false },
   // Permissions and state
-  'BLUM-403-002': { message: 'This account cannot trade until it is active.', retry: false },
+  'BLUM-403-003': { message: 'This account cannot trade until it is active.', retry: false },
   'BLUM-403-004': { message: 'This feature is not switched on for Dividendii yet.', retry: false, internal: true },
   'BLUM-401-001': { message: 'Dividendii could not reach Bluum. Please try again shortly.', retry: false, internal: true },
-  'BLUM-409-001': { message: 'That request was already received.', retry: false },
-  'BLUM-409-002': { message: 'That order has already been filled.', retry: false },
-  'BLUM-409-003': { message: 'That offer is not open for applications.', retry: false },
-  'BLUM-409-004': { message: 'That application can no longer be withdrawn.', retry: false },
+  'BLUM-409-002': { message: 'That cannot be done right now. Please check its status and try again later.', retry: false },
+  'BLUM-409-005': { message: 'The market is closed. You can place the order when it opens.', retry: false },
+  'BLUM-409-006': { message: 'Trading in this market is paused for now. Please try again shortly.', retry: false },
+  'BLUM-409-008': { message: 'Extended-hours trading needs a disclosure to be accepted first.', retry: false },
+  'BLUM-409-013': { message: 'That offer is not open for applications.', retry: false },
   // Not found
   'BLUM-404-001': { message: 'We could not find that account.', retry: false },
   'BLUM-404-003': { message: 'We could not find that asset.', retry: false },

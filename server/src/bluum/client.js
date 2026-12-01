@@ -90,7 +90,7 @@ export async function bluumRequest({
   label,
 }) {
   if (config.bluum.mode === 'mock') {
-    return mockRequest({ method, path, query, body, formData })
+    return mockRequest({ method, path, query, body, formData, idempotencyKey })
   }
 
   const url = buildUrl(path, query)
@@ -141,7 +141,11 @@ export async function bluumRequest({
         raw: String(error),
       })
       lastError.retryable = true
-      if (attempt < MAX_ATTEMPTS) {
+      // The request may have reached Bluum before the connection dropped, so a
+      // write without an idempotency key is never sent a second time.
+      const safeToRetryNetwork = method === 'GET' || Boolean(idempotencyKey)
+      lastError.outcomeUnknown = !safeToRetryNetwork
+      if (safeToRetryNetwork && attempt < MAX_ATTEMPTS) {
         await sleep(backoffMs(attempt))
         continue
       }

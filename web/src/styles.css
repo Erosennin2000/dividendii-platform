@@ -259,6 +259,7 @@ textarea {
   font-weight: 400;
   margin-top: 4px;
 }
+input:not([type]),
 input[type='text'],
 input[type='email'],
 input[type='number'],

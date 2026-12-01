@@ -59,6 +59,7 @@ router.post(
       side: 'buy',
       type: 'market',
       time_in_force: 'day',
+      funding_currency: asset.currency,
       notional: String(amount),
     })
     const wallet = ((await wallets.list(req.user.investor_id)).data || []).find((w) => w.currency === asset.currency)
@@ -69,7 +70,7 @@ router.post(
       wallet_available: available.toFixed(2),
       enough_cash: available >= Number(estimate.estimated_total),
       fee_warning:
-        Number(estimate.total_fees) > amount * 0.05
+        Number(estimate.fee) > amount * 0.05
           ? 'The fees are more than 5% of this gift. A larger amount costs proportionally less.'
           : null,
     })
@@ -183,6 +184,7 @@ router.post(
       side: 'buy',
       type: 'market',
       time_in_force: 'day',
+      funding_currency: gift.currency,
       notional: String(gift.amount),
       client_order_id: clientOrderId,
     })

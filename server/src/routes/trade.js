@@ -20,11 +20,23 @@ const router = Router()
 const BOND_CLASSES = ['bond', 'bill', 'note']
 const SIDES = ['buy', 'sell']
 const TYPES = ['market', 'limit']
+const FUNDING_CURRENCIES = ['USD', 'NGN', 'GBP', 'EUR', 'KES', 'GHS']
+
+// Bluum allows up to 9 decimal places on a quantity and 2 on an amount, and 4
+// on a price. Anything finer is refused here with a clear sentence.
+export function decimalsOf(value) {
+  const str = String(value)
+  const dot = str.indexOf('.')
+  return dot === -1 ? 0 : str.length - dot - 1
+}
 
 // Shapes an order body from what the screen sent, and refuses the
 // combinations Bluum would refuse, with a clearer message.
-async function buildOrderBody(body) {
-  const { symbol, side, type = 'market', quantity, notional, limit_price, time_in_force = 'day', extended_hours } = body || {}
+export async function buildOrderBody(body) {
+  const {
+    symbol, side, type = 'market', quantity, notional, limit_price,
+    time_in_force = 'day', extended_hours, funding_currency,
+  } = body || {}
 
   if (!symbol) throw badRequest('Choose what to trade.')
   if (!SIDES.includes(side)) throw badRequest('Choose buy or sell.')
@@ -34,25 +46,40 @@ async function buildOrderBody(body) {
   if (BOND_CLASSES.includes(asset.class)) {
     throw badRequest('Bonds are traded on the bonds screen, where the price is a percentage of face value.')
   }
-  if (asset.tradable === false) throw forbidden(`${asset.symbol} cannot be traded at the moment.`)
+  // A closed or suspended asset blocks new buying only. A customer who
+  // already holds it must still be able to sell and get out.
+  if (side === 'buy' && (asset.tradable === false || asset.status === 'inactive')) {
+    throw forbidden(`${asset.symbol} cannot be bought at the moment.`)
+  }
 
-  const out = { symbol: asset.symbol, side, type, time_in_force }
+  // Which wallet pays for a buy or receives a sale. Defaults to the asset's
+  // own currency when Bluum supports it, so naira shares use the naira wallet.
+  const wallet = (funding_currency || (FUNDING_CURRENCIES.includes(asset.currency) ? asset.currency : 'USD')).toUpperCase()
+  if (!FUNDING_CURRENCIES.includes(wallet)) throw badRequest('Choose a wallet currency we support.')
+
+  const out = { symbol: asset.symbol, side, type, time_in_force, funding_currency: wallet }
 
   if (notional !== undefined && notional !== null && notional !== '') {
     if (side !== 'buy' || type !== 'market') throw badRequest('An amount can only be used for a market buy.')
     if (!asset.fractionable) throw badRequest(`${asset.symbol} cannot be bought in fractions, so enter a quantity.`)
     if (!(Number(notional) > 0)) throw badRequest('Enter an amount greater than zero.')
+    if (decimalsOf(notional) > 2) throw badRequest('An amount can have at most 2 decimal places.')
     out.notional = String(notional)
   } else {
     if (!(Number(quantity) > 0)) throw badRequest('Enter how many units.')
+    if (decimalsOf(quantity) > 9) throw badRequest('A quantity can have at most 9 decimal places.')
+    if (!asset.fractionable && decimalsOf(quantity) > 0) {
+      throw badRequest(`${asset.symbol} is traded in whole units only.`)
+    }
     out.quantity = String(quantity)
   }
 
   if (type === 'limit') {
     if (!(Number(limit_price) > 0)) throw badRequest('Enter the price you want.')
+    if (decimalsOf(limit_price) > 4) throw badRequest('A price can have at most 4 decimal places.')
     out.limit_price = String(limit_price)
   }
-  if (extended_hours) out.extended_hours = true
+  out.extended_hours = extended_hours === true
 
   return { out, asset }
 }

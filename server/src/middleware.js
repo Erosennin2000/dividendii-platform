@@ -66,8 +66,11 @@ export const requireStaff = (req, _res, next) =>
  */
 export function idempotent(endpointName) {
   return async (req, res, next) => {
-    const key = req.header('Idempotency-Key')
-    if (!key) return next()
+    const rawKey = req.header('Idempotency-Key')
+    if (!rawKey) return next()
+    // A key belongs to the signed-in customer, so one customer can never
+    // replay or read another customer's saved answer by guessing a key.
+    const key = `${req.user?.id || 'anon'}:${rawKey}`
     try {
       const existing = await idempotency.find(key)
       if (existing) {

@@ -164,7 +164,7 @@ export default function OrderSheet() {
 
               <KV k="Price now" v={formatMoney(price, a.currency)} />
               {estShares !== null && <KV k="Estimated shares" v={`${estShares.toLocaleString(undefined, { maximumFractionDigits: 4 })} shares`} />}
-              {estimate && <KV k={`Fee (Dividendii and exchange)`} v={formatMoney(estimate.total_fees, a.currency)} />}
+              {estimate && <KV k={`Fee (Dividendii and exchange)`} v={formatMoney(estimate.fee, a.currency)} />}
               {estimateError && <div className="mt-sm"><Notice kind="warn">{estimateError.message}</Notice></div>}
 
               <p className="xs muted" style={{ margin: '10px 0 14px' }}>
@@ -180,7 +180,7 @@ export default function OrderSheet() {
               <KV k={`You are ${side === 'buy' ? 'buying' : 'selling'}`} v={`${symbol} · ${a.name}`} />
               <KV k="Order type" v={type === 'market' ? 'Market order' : `Limit at ${formatMoney(limitPrice, a.currency)}`} />
               <KV k="Amount" v={formatMoney(estimate.order_value, a.currency)} />
-              <KV k="Fee" v={formatMoney(estimate.total_fees, a.currency)} />
+              <KV k="Fee" v={formatMoney(estimate.fee, a.currency)} />
               <KV k="Estimated shares" v={formatQuantity(estimate.quantity)} />
               <div className="kv total">
                 <span>{side === 'buy' ? `Total from your ${a.currency === 'NGN' ? 'naira' : a.currency === 'USD' ? 'dollar' : 'shilling'} wallet` : 'You receive about'}</span>

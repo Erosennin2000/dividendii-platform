@@ -5,9 +5,9 @@
   "type": "module",
   "main": "src/index.js",
   "scripts": {
-    "dev": "node --watch src/index.js",
+    "dev": "DEV_SHOW_CODE=true node --watch src/index.js",
     "start": "node src/index.js",
-    "test": "node --test test/",
+    "test": "node --test test/*.test.mjs",
     "migrate": "node src/db/migrate.js"
   },
   "dependencies": {

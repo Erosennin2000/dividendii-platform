@@ -72,16 +72,48 @@ await step('the session is recognised', () => call('GET', '/api/auth/me'), (r) =
 // --- Open the account ---------------------------------------------------
 await step('the agreements are readable before signing up', () => call('GET', '/api/account/disclosures'), (r) => `${r.data.length} disclosures`)
 
-await step('an investor account is opened', () =>
+const NIGERIAN_APPLICANT = {
+  first_name: 'Smoke',
+  last_name: 'Test',
+  date_of_birth: '1990-01-01',
+  phone: '+2348030000000',
+  country_of_tax_residence: 'NG',
+  country_of_citizenship: 'NG',
+  country_of_birth: 'NG',
+  tax_id: '12345678901',
+  tax_id_type: 'NIN',
+  employment_status: 'employed',
+  funding_source: ['employment_income'],
+  annual_income: { min: '10000', max: '25000' },
+  liquid_net_worth: { min: '5000', max: '25000' },
+  address: { street: ['12 Marina Road'], city: 'Lagos', country: 'NG' },
+  is_control_person: false,
+  is_affiliated_exchange_or_finra: false,
+  is_politically_exposed: false,
+  immediate_family_exposed: false,
+}
+const clickedAt = new Date().toISOString()
+
+await step('opening an account without accepting agreements is refused', async () => {
+  await call('POST', '/api/account/investor', NIGERIAN_APPLICANT, { expectStatus: 400 })
+})
+
+await step('the old thin sign-up body is refused', async () => {
+  await call('POST', '/api/account/investor', { first_name: 'Smoke', last_name: 'Test', country: 'ng', phone: '08030000000' }, { expectStatus: 400 })
+})
+
+await step('an investor account is opened with the full details', () =>
   call('POST', '/api/account/investor', {
-    first_name: 'Smoke',
-    last_name: 'Test',
-    country: 'ng',
-    date_of_birth: '1990-01-01',
-    phone: '08030000000',
+    ...NIGERIAN_APPLICANT,
+    agreements: ['investor_agreement', 'margin_disclosure_acknowledged', 'w8ben_certification'].map((type) => ({ type, accepted_at: clickedAt })),
   }),
-  (r) => r.data.investor.id,
+  (r) => `${r.data.investor.id} ${r.data.investor.status}, verification link: ${Boolean(r.data.investor.verification_url)}`,
 )
+
+await step('the identity check link is on the status', () => call('GET', '/api/account/status'), (r) => {
+  if (!r.data.investor.verification_url) throw new Error('no verification_url')
+  return r.data.stage
+})
 
 const outstanding = await step('the outstanding disclosures are listed', () =>
   call('GET', '/api/account/disclosures/outstanding'),
@@ -105,7 +137,7 @@ await step('the wallets exist in all three currencies', () => call('GET', '/api/
 
 const deposit = await step('a manual transfer deposit is created', () =>
   call('POST', '/api/money/deposits', { amount: '500000', currency: 'NGN', method: 'manual_bank_transfer' }),
-  (r) => `${r.data.id} ref ${r.data.reference_code}`,
+  (r) => `${r.data.id} ref ${r.data.method_details?.reference_code}`,
 )
 
 await step('a repeated deposit with the same key is not charged twice', async () => {
@@ -129,9 +161,17 @@ if (deposit) {
 // US dollars too, so the fractional buy and the bond order have cash behind
 // them. ACH completes at once in the sample data.
 await step('a US dollar deposit lands', async () => {
-  const fs = await call('POST', '/api/money/funding-sources', { type: 'bank_account', currency: 'USD', bank_name: 'Sample Bank', account_number: '12345678' })
+  const fs = await call('POST', '/api/money/funding-sources', { type: 'manual', currency: 'USD', bank_name: 'Sample Bank', account_holder_name: 'Smoke Tester', account_number: '12345678' })
   return call('POST', '/api/money/deposits', { amount: '5000', currency: 'USD', method: 'ach', funding_source_id: fs.data.id })
 }, (r) => `${r.data.currency} ${r.data.amount} ${r.data.status}`)
+
+await step('a card or ACH deposit is refused for a naira wallet', async () => {
+  await call('POST', '/api/money/deposits', { amount: '1000', currency: 'NGN', method: 'ach' }, { expectStatus: 400 })
+})
+
+await step('a withdrawal without a method is refused', async () => {
+  await call('POST', '/api/money/withdrawals/quote', { amount: '5000', currency: 'NGN' }, { expectStatus: 400 })
+})
 
 await step('the wallet now holds the cash', () => call('GET', '/api/money/wallets'), (r) => {
   const ngn = r.data.find((w) => w.currency === 'NGN')
@@ -184,6 +224,21 @@ if (order) {
 const bonds = await step('the bond shelf lists bonds', () => call('GET', '/api/bonds'), (r) => `${r.data.length} bonds`)
 const bond = bonds?.data?.[0]
 
+await step('a low limit buy stays pending, then cancels in two stages', async () => {
+  const placed = await call('POST', '/api/trade/orders', { symbol: 'GTCO', side: 'buy', type: 'limit', limit_price: '1.00', quantity: '10' })
+  if (placed.data.status !== 'pending') throw new Error(`expected pending, got ${placed.data.status}`)
+  const c = await call('POST', `/api/trade/orders/${placed.data.id}/cancel`, {})
+  if (c.data.status !== 'pending_cancel') throw new Error(`expected pending_cancel, got ${c.data.status}`)
+  const again = await call('POST', `/api/trade/orders/${placed.data.id}/simulate`, { action: 'cancel' })
+  if (again.data.status !== 'cancelled') throw new Error(`expected cancelled, got ${again.data.status}`)
+  return again
+})
+
+await step('a bad funding currency is refused', async () => {
+  await call('POST', '/api/trade/orders', { symbol: 'GTCO', side: 'buy', type: 'market', quantity: '1', funding_currency: 'XYZ' }, { expectStatus: 400 })
+  return true
+})
+
 await step('a market order on a bond is refused', async () => {
   const res = await call('POST', '/api/trade/orders', { symbol: bond.symbol, side: 'buy', type: 'market', quantity: '1000' }, { expectStatus: 400 })
   if (!/bond/i.test(res.error.message)) throw new Error(`unexpected message: ${res.error.message}`)
@@ -219,7 +274,8 @@ await step('after accepting it, a bond limit order is placed', async () => {
 const offerings = await step('offerings are listed', () => call('GET', '/api/offerings'), (r) =>
   `${r.meta.open} open, ${r.meta.upcoming} upcoming, ${r.meta.closed} closed`,
 )
-const open = offerings?.data?.find((o) => o.status === 'OPEN')
+const open = offerings?.data?.find((o) => o.status === 'OPEN' && o.withdrawal_allowed)
+const noWithdraw = offerings?.data?.find((o) => o.status === 'OPEN' && !o.withdrawal_allowed)
 
 await step('an application is quoted against the wallet', () =>
   call('POST', `/api/offerings/${open.id}/quote`, { units: '2000' }),
@@ -227,12 +283,20 @@ await step('an application is quoted against the wallet', () =>
 )
 
 await step('an application below the minimum is refused', () =>
-  call('POST', `/api/offerings/${open.id}/apply`, { units: '10' }, { expectStatus: 400 }),
+  call('POST', `/api/offerings/${open.id}/apply`, { units: '10', prospectus_acknowledged: true }, { expectStatus: 400 }),
+)
+
+await step('an application without the document confirmation is refused', () =>
+  call('POST', `/api/offerings/${open.id}/apply`, { units: '2000' }, { expectStatus: 400 }),
+)
+
+await step('an application above the investor maximum is refused', () =>
+  call('POST', `/api/offerings/${open.id}/apply`, { units: '1000000', prospectus_acknowledged: true }, { expectStatus: 400 }),
 )
 
 await step('an application is accepted and the cash is held, not spent', async () => {
   const before = (await call('GET', '/api/money/wallets')).data.find((w) => w.currency === open.currency)
-  const sub = await call('POST', `/api/offerings/${open.id}/apply`, { units: '2000' })
+  const sub = await call('POST', `/api/offerings/${open.id}/apply`, { units: '2000', prospectus_acknowledged: true })
   const after = (await call('GET', '/api/money/wallets')).data.find((w) => w.currency === open.currency)
   if (Number(after.reserved_balance) <= Number(before.reserved_balance)) {
     throw new Error('the reserved balance did not go up')
@@ -241,7 +305,7 @@ await step('an application is accepted and the cash is held, not spent', async (
 }, (r) => `${r.data.id} ${r.data.status}`)
 
 await step('a second application to the same offer is refused', () =>
-  call('POST', `/api/offerings/${open.id}/apply`, { units: '2000' }, { expectStatus: 409 }),
+  call('POST', `/api/offerings/${open.id}/apply`, { units: '2000', prospectus_acknowledged: true }, { expectStatus: 409 }),
 )
 
 await step('an application can be withdrawn and the hold released', async () => {
@@ -249,6 +313,12 @@ await step('an application can be withdrawn and the hold released', async () => 
   const applied = subs.data.find((s) => s.status === 'APPLIED')
   return call('POST', `/api/offerings/subscriptions/${applied.id}/withdraw`, {})
 }, (r) => r.data.status)
+
+await step('an offer that does not allow withdrawal refuses it', async () => {
+  const sub = await call('POST', `/api/offerings/${noWithdraw.id}/apply`, { units: String(noWithdraw.min_subscription_units), prospectus_acknowledged: true })
+  await call('POST', `/api/offerings/subscriptions/${sub.data.id}/withdraw`, {}, { expectStatus: 409 })
+  return sub
+})
 
 // --- Portfolios ---------------------------------------------------------
 const ptfs = await step('curated portfolios are listed', () => call('GET', '/api/portfolios'), (r) => `${r.data.length} portfolios`)
@@ -268,7 +338,7 @@ await step('a gift to an unknown email is refused', () =>
 
 await step('a gift is quoted with a fee warning when it is small', () =>
   call('POST', '/api/gifts/quote', { symbol: 'AAPL', amount: '5' }),
-  (r) => `fees ${r.data.total_fees}${r.meta.fee_warning ? ' (warned)' : ''}`,
+  (r) => `fees ${r.data.fee}${r.meta.fee_warning ? ' (warned)' : ''}`,
 )
 
 // --- Webhooks -----------------------------------------------------------
@@ -282,11 +352,8 @@ await step('a webhook with no signature is refused', async () => {
   return true
 })
 
-await step('the rejected webhook was still recorded', () => call('GET', '/api/webhooks/recent'), (r) => {
-  const bad = r.data.find((e) => e.event_id === 'evt_smoke')
-  if (!bad) throw new Error('the event was not stored')
-  if (bad.signature_ok) throw new Error('it was stored as having a good signature')
-  return `${r.data.length} events, secret set: ${r.meta.secret_configured}`
+await step('the webhook log is closed to customers', async () => {
+  await call('GET', '/api/webhooks/recent', undefined, { expectStatus: 403 })
 })
 
 // --- Sample-data features (/api/extras) ----------------------------------

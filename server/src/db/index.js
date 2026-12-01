@@ -42,6 +42,7 @@ const mem = {
   webhookEvents: new Map(),
   orderTags: new Map(),
   idempotency: new Map(),
+  notices: new Map(),
   audit: [],
 }
 
@@ -310,6 +311,12 @@ export const webhookEvents = {
     return row
   },
 
+  async findByEventId(eventId) {
+    if (!eventId) return null
+    if (pool) return (await q('SELECT * FROM webhook_events WHERE event_id = $1', [eventId]))[0] || null
+    return [...mem.webhookEvents.values()].find((e) => e.event_id === eventId) || null
+  },
+
   async markProcessed(rowId, error = null) {
     if (pool) {
       await q('UPDATE webhook_events SET processed_at = now(), error = $2 WHERE id = $1', [rowId, error])
@@ -325,6 +332,32 @@ export const webhookEvents = {
   async recent(limit = 50) {
     if (pool) return q('SELECT * FROM webhook_events ORDER BY received_at DESC LIMIT $1', [limit])
     return [...mem.webhookEvents.values()].sort((a, b) => b.received_at - a.received_at).slice(0, limit)
+  },
+}
+
+// ---------------------------------------------------------------------------
+// Notices: what the customer is told when something happens to them
+// ---------------------------------------------------------------------------
+export const notices = {
+  async add({ userId, kind, title, body, link = null }) {
+    const row = { id: id('ntc'), user_id: userId, kind, title, body, link, read: false, created_at: now() }
+    if (pool) {
+      await q(
+        'INSERT INTO notices (id, user_id, kind, title, body, link) VALUES ($1,$2,$3,$4,$5,$6)',
+        [row.id, userId, kind, title, body, link],
+      )
+      return row
+    }
+    mem.notices.set(row.id, row)
+    return row
+  },
+  async list(userId, limit = 50) {
+    if (pool) return q('SELECT * FROM notices WHERE user_id = $1 ORDER BY created_at DESC LIMIT $2', [userId, limit])
+    return [...mem.notices.values()].filter((n) => n.user_id === userId).sort((a, b) => b.created_at - a.created_at).slice(0, limit)
+  },
+  async markAllRead(userId) {
+    if (pool) return void (await q('UPDATE notices SET read = true WHERE user_id = $1', [userId]))
+    for (const n of mem.notices.values()) if (n.user_id === userId) n.read = true
   },
 }
 

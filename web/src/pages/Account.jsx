@@ -9,7 +9,8 @@ import { Card, Loading, Empty, Notice, StatusPill, Pill } from '../components/ui
 export default function AccountPage() {
   const { user, account, health, stage, isSampleData, refresh } = useSession()
   const documents = useLoad(() => api.account.kycDocuments())
-  const webhooks = useLoad(() => api.webhooks.recent())
+  // The webhook log is for staff only. Customers never load it.
+  const webhooks = useLoad(() => (user?.is_staff ? api.webhooks.recent() : Promise.resolve({ data: [] })))
 
   return (
     <div className="stack">
@@ -140,7 +141,7 @@ export default function AccountPage() {
         )}
       </Card>
 
-      <Card title="Webhooks received" flush>
+      {user?.is_staff && <Card title="Webhooks received" flush>
         {webhooks.loading ? (
           <div className="card-body">
             <Loading rows={2} />
@@ -174,7 +175,7 @@ export default function AccountPage() {
             </tbody>
           </table>
         )}
-      </Card>
+      </Card>}
     </div>
   )
 }

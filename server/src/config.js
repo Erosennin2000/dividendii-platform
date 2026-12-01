@@ -41,6 +41,9 @@ if (mode === 'live' && !env.BLUUM_API_KEY) {
   warnings.push('BLUUM_MODE=live but BLUUM_API_KEY is empty. Falling back to mock mode.')
   mode = 'mock'
 }
+if (env.NODE_ENV === 'production' && (!env.SESSION_SECRET || env.SESSION_SECRET.length < 32)) {
+  throw new Error('SESSION_SECRET must be set to a random value of at least 32 characters in production.')
+}
 if (bluumEnv === 'production' && !bool(env.BLUUM_ALLOW_PRODUCTION)) {
   warnings.push('BLUUM_ENV=production without BLUUM_ALLOW_PRODUCTION=true. Using the sandbox URL.')
 }
@@ -65,6 +68,7 @@ export const config = {
   port: Number(env.PORT || 4000),
   webOrigin: env.WEB_ORIGIN || 'http://localhost:5173',
   sessionSecret: env.SESSION_SECRET || 'dev-only-insecure-secret',
+  devShowCode: env.NODE_ENV !== 'production' && env.DEV_SHOW_CODE === 'true',
   isProduction: env.NODE_ENV === 'production',
 
   bluum: {

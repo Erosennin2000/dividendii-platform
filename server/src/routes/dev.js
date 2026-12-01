@@ -25,9 +25,20 @@ router.post(
   '/approve-me',
   requireInvestor,
   route(async (req, res) => {
-    const investor = await kyc.simulateCip(req.user.investor_id, { outcome: 'approved' })
+    const investor = await kyc.simulateKyc(req.user.investor_id, { outcome: 'approved' })
     await users.update(req.user.id, { investor_status: investor.status })
     logAction(req, 'dev.approved_investor', req.user.investor_id)
+    ok(res, investor)
+  }),
+)
+
+// Move the identity check to any outcome, to see every status screen.
+router.post(
+  '/kyc-outcome',
+  requireInvestor,
+  route(async (req, res) => {
+    const investor = await kyc.simulateKyc(req.user.investor_id, { outcome: req.body?.outcome || 'approved' })
+    await users.update(req.user.id, { investor_status: investor.status })
     ok(res, investor)
   }),
 )

@@ -120,3 +120,17 @@ CREATE TABLE IF NOT EXISTS audit_log (
   at       TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS audit_log_user_idx ON audit_log (user_id);
+
+-- What the customer is told when something happens: a deposit lands, an order
+-- fills, an account is approved. Shown in the app and sent by email.
+CREATE TABLE IF NOT EXISTS notices (
+  id         TEXT PRIMARY KEY,
+  user_id    TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  kind       TEXT NOT NULL,
+  title      TEXT NOT NULL,
+  body       TEXT NOT NULL,
+  link       TEXT,
+  read       BOOLEAN NOT NULL DEFAULT false,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS notices_user_idx ON notices (user_id, created_at DESC);

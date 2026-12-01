@@ -60,6 +60,11 @@ export const kyc = {
   submitCip: (investorId, formData) =>
     call({ method: 'POST', path: `/investors/${inv(investorId)}/cip`, formData, label: 'cip' }),
 
+  // Sandbox only: move the identity check to approved, rejected,
+  // documents_requested or documents_submitted.
+  simulateKyc: (investorId, body) =>
+    call({ method: 'POST', path: `/investors/${inv(investorId)}/kyc/simulate`, body }),
+
   // Sandbox only: pretend the check passed or failed.
   simulateCip: (investorId, body) =>
     call({ method: 'POST', path: `/investors/${inv(investorId)}/cip/simulate`, body }),
@@ -87,11 +92,11 @@ export const disclosures = {
   get: (disclosureId) => call({ method: 'GET', path: `/disclosures/${disclosureId}`, noAuth: true }),
 
   // step filters to a product, e.g. step_fixed_income_enrollment.
-  outstanding: (investorId, step) =>
+  outstanding: (investorId, step, routeName) =>
     call({
       method: 'GET',
       path: `/investors/${inv(investorId)}/disclosures/outstanding`,
-      query: step ? { step } : undefined,
+      query: step || routeName ? { step, route: routeName } : undefined,
     }),
 
   acceptances: (investorId) => call({ method: 'GET', path: `/investors/${inv(investorId)}/disclosures/acceptances` }),
@@ -216,13 +221,18 @@ export const orders = {
     call({ method: 'GET', path: `/investors/${inv(investorId)}/orders/${assertPrefixedId(orderId, 'ord')}` }),
   cancel: (investorId, orderId) =>
     call({ method: 'POST', path: `/investors/${inv(investorId)}/orders/${assertPrefixedId(orderId, 'ord')}/cancel` }),
-  // Sandbox only, and only for Nigerian and Kenyan orders.
-  simulate: (investorId, orderId, body) =>
-    call({
+  // Sandbox only, and only for Nigerian and Kenyan orders. `action` is
+  // honoured by the mock only: 'cancel' completes a pending_cancel, 'expire'
+  // expires an open order.
+  simulate: (investorId, orderId, body = {}) => {
+    const { action, ...rest } = body
+    const suffix = action === 'cancel' ? '/simulate-cancel' : action === 'expire' ? '/simulate-expire' : '/simulate'
+    return call({
       method: 'POST',
-      path: `/investors/${inv(investorId)}/orders/${assertPrefixedId(orderId, 'ord')}/simulate`,
-      body,
-    }),
+      path: `/investors/${inv(investorId)}/orders/${assertPrefixedId(orderId, 'ord')}${suffix}`,
+      body: rest,
+    })
+  },
 }
 
 export const positions = {
@@ -297,6 +307,8 @@ export const portfolios = {
 // Webhooks. Register the URL once per environment.
 // ---------------------------------------------------------------------------
 export const webhooks = {
+  list: () => call({ method: 'GET', path: '/webhooks' }),
+  eventTypes: () => call({ method: 'GET', path: '/webhooks/event-types' }),
   create: (body) => call({ method: 'POST', path: '/webhooks', body }),
   update: (webhookId, body) =>
     call({ method: 'PATCH', path: `/webhooks/${assertPrefixedId(webhookId, 'wh')}`, body }),

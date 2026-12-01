@@ -49,7 +49,9 @@ const STATUS_KINDS = {
   awaiting_funding: 'warn',
   pending: 'warn',
   accepted: 'info',
-  partially_filled: 'info',
+  partial: 'info',
+  pending_cancel: 'warn',
+  expired: 'quiet',
   in_progress: 'info',
   APPLIED: 'info',
   ANNOUNCED: 'info',
@@ -72,7 +74,10 @@ export const StatusPill = ({ status }) => (
   <Pill kind={STATUS_KINDS[status] || 'quiet'}>{humanStatus(status)}</Pill>
 )
 
+const STATUS_WORDS = { pending_cancel: 'Cancelling', partial: 'Partly filled', expired: 'Expired' }
+
 export const humanStatus = (status) =>
+  STATUS_WORDS[status] ||
   String(status || '')
     .replace(/_/g, ' ')
     .toLowerCase()
@@ -197,7 +202,7 @@ export function Modal({ title, children, onClose, footer }) {
 // charge is rather than one lump.
 export function FeeRows({ estimate, currency, formatMoney }) {
   if (!estimate) return null
-  const fees = estimate.fees || []
+  const fees = estimate.fee_breakdown || []
   return (
     <div>
       <div className="kv">
@@ -206,8 +211,8 @@ export function FeeRows({ estimate, currency, formatMoney }) {
       </div>
       {fees.map((f, i) => (
         <div className="kv" key={i}>
-          <span className="muted">{humanStatus(f.type)}</span>
-          <span className="num">{formatMoney(f.amount, f.currency || currency)}</span>
+          <span className="muted">{f.name}</span>
+          <span className="num">{formatMoney(f.amount, currency)}</span>
         </div>
       ))}
       <div className="kv total">
@@ -220,20 +225,49 @@ export function FeeRows({ estimate, currency, formatMoney }) {
 
 // A checkbox list of disclosures, each with its text shown exactly as the
 // API returned it. Nothing is pre-ticked and nothing is summarised.
+// Regulated wording is shown exactly as Bluum sends it. Markdown links to
+// named documents become real links; no word is changed.
+function RegulatedText({ text }) {
+  const parts = []
+  const re = /\[([^\]]+)\]\((https?:[^)\s]+)\)/g
+  let last = 0
+  let m
+  while ((m = re.exec(text))) {
+    if (m.index > last) parts.push(text.slice(last, m.index))
+    parts.push(
+      <a key={m.index} href={m[2]} target="_blank" rel="noreferrer">
+        {m[1]}
+      </a>,
+    )
+    last = m.index + m[0].length
+  }
+  if (last < text.length) parts.push(text.slice(last))
+  return <div className="disclosure-text">{parts}</div>
+}
+
 export function DisclosureList({ disclosures, accepted, onToggle }) {
   return (
     <div className="stack">
       {disclosures.map((d) => (
         <div key={d.id}>
-          <h3 style={{ marginBottom: 8 }}>{d.name || d.code}</h3>
-          <div className="disclosure-text">{d.verbatim_text}</div>
-          <label className="check">
-            <input type="checkbox" checked={Boolean(accepted[d.id])} onChange={() => onToggle(d.id)} />
-            <span>
-              I have read and agree to the {d.name || d.code}
-              {d.version ? ` (version ${d.version})` : ''}.
-            </span>
-          </label>
+          <h3 style={{ marginBottom: 8 }}>{d.title || d.id}</h3>
+          {d.text && <RegulatedText text={d.text} />}
+          {d.url && (
+            <p className="small" style={{ marginTop: 8 }}>
+              <a href={d.url} target="_blank" rel="noreferrer">
+                {d.kind === 'pdf_link' ? 'Read the document (PDF)' : 'Open the full text'}
+              </a>
+            </p>
+          )}
+          {d.requires_acknowledgement && (
+            <label className="check">
+              <input type="checkbox" checked={Boolean(accepted[d.id])} onChange={() => onToggle(d.id)} />
+              <span>
+                I have read and agree to {d.title || d.id}
+                {d.version ? ` (version ${d.version})` : ''}.
+              </span>
+            </label>
+          )}
         </div>
       ))}
     </div>

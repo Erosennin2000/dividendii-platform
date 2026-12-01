@@ -56,7 +56,7 @@ export default function Money() {
             <div className="row"><span className="lab">{NAMES[w.currency] || w.currency}</span><Pill kind="quiet">{w.currency}</Pill></div>
             <div className="big">{formatMoney(w.available_balance, w.currency)}</div>
             <div className="sub muted">
-              {Number(w.reserved_balance) > 0 ? `${formatMoney(w.reserved_balance, w.currency, { decimals: 0 })} held for a public offer` : Number(w.pending_balance) > 0 ? `${formatMoney(w.pending_balance, w.currency, { decimals: 0 })} on its way` : 'Nothing on hold'}
+              {Number(w.reserved_balance) > 0 ? `Available. ${formatMoney(w.reserved_balance, w.currency, { decimals: 0 })} more is held for open orders or public offers (total ${formatMoney(w.balance, w.currency, { decimals: 0 })})` : Number(w.pending_balance) > 0 ? `${formatMoney(w.pending_balance, w.currency, { decimals: 0 })} on its way` : 'Available. Nothing on hold'}
             </div>
           </div>
         ))}

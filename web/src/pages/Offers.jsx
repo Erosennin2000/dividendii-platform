@@ -49,8 +49,8 @@ export default function Offers() {
                   <td>
                     <Link to={`/offers/${s.offering_id}`}>{s.offering_name || s.offering_id}</Link>
                   </td>
-                  <td className="num">{formatQuantity(s.units)}</td>
-                  <td className="num">{formatMoney(s.amount, s.currency)}</td>
+                  <td className="num">{formatQuantity(s.quantity)}</td>
+                  <td className="num">{formatMoney(s.wallet_hold_amount, s.funding_currency || s.currency)}</td>
                   <td>
                     <StatusPill status={s.status} />
                   </td>
@@ -99,18 +99,18 @@ function OfferGroup({ title, offers, empty }) {
               <div className="grid g2" style={{ marginTop: 14, gap: 8 }}>
                 <div>
                   <div className="muted xs">Price per unit</div>
-                  <div style={{ fontWeight: 700 }}>{formatMoney(o.price_per_unit, o.currency)}</div>
+                  <div style={{ fontWeight: 700 }}>{formatMoney(o.offer_price, o.currency)}</div>
                 </div>
                 <div>
                   <div className="muted xs">Smallest application</div>
-                  <div style={{ fontWeight: 700 }}>{formatQuantity(o.min_units)} units</div>
+                  <div style={{ fontWeight: 700 }}>{formatQuantity(o.min_subscription_units)} units</div>
                 </div>
               </div>
 
               <div className="wrap" style={{ marginTop: 12 }}>
                 {o.coupon_rate && <Pill kind="info">{o.coupon_rate}% coupon</Pill>}
                 {o.tenor && <Pill kind="quiet">{o.tenor}</Pill>}
-                {o.closes_at && <Pill kind="quiet">Closes {formatDate(o.closes_at)}</Pill>}
+                {o.window_closes_at && <Pill kind="quiet">Closes {formatDate(o.window_closes_at)}</Pill>}
               </div>
             </Link>
           ))}

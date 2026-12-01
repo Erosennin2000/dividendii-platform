@@ -238,7 +238,7 @@ function Ticket({ asset, price, trading, holding, wallet, onReview }) {
       )}
       <KV k="Price now" v={formatMoney(price, asset.currency)} />
       {estShares !== null && <KV k="Estimated shares" v={`${estShares.toLocaleString(undefined, { maximumFractionDigits: 4 })} shares`} />}
-      {est && <KV k="Fee" v={formatMoney(est.total_fees, asset.currency)} />}
+      {est && <KV k="Fee" v={formatMoney(est.fee, asset.currency)} />}
       <p className="xs muted" style={{ margin: '8px 0 12px' }}>A market order buys at the best price available. The final price can differ slightly from the one shown.</p>
       <button
         className="btn btn-primary btn-block"

@@ -118,57 +118,32 @@ function buildAssets() {
   return out
 }
 
+// Same shape as GET /disclosures. The text is a placeholder: the real wording
+// is regulated copy and must be shown exactly as Bluum sends it.
+const SAMPLE = 'SAMPLE TEXT, NOT FOR USE. Placeholder from the mock service. Bluum returns the real wording, which must be shown word for word.'
+const disclosure = (o) => ({
+  object: 'disclosure',
+  version: '2026-05-08',
+  source: 'alpaca',
+  kind: 'verbatim_text',
+  route: 'all',
+  requires_acknowledgement: true,
+  agreement_key: null,
+  text: SAMPLE,
+  ...o,
+})
 const DISCLOSURES = [
-  {
-    id: 'dsc_customer_agreement',
-    object: 'disclosure',
-    code: 'customer_agreement',
-    name: 'Customer agreement',
-    version: '2026-01',
-    step: 'step_account_opening',
-    required: true,
-    verbatim_text:
-      'SAMPLE TEXT, NOT FOR USE. This is placeholder disclosure text supplied by the mock Bluum service so the ' +
-      'acceptance flow can be built and tested. In sandbox and production Bluum returns the real agreement here, ' +
-      'and it must be displayed exactly as received, without edits, summaries or reformatting.',
-  },
-  {
-    id: 'dsc_market_data',
-    object: 'disclosure',
-    code: 'market_data_terms',
-    name: 'Market data terms',
-    version: '2026-01',
-    step: 'step_account_opening',
-    required: true,
-    verbatim_text:
-      'SAMPLE TEXT, NOT FOR USE. Placeholder market data terms from the mock service. Replace by the real text ' +
-      'returned by Bluum before anyone signs it.',
-  },
-  {
-    id: 'dsc_fixed_income',
-    object: 'disclosure',
-    code: 'fixed_income_risk',
-    name: 'Bond and treasury risk disclosure',
-    version: '2026-01',
-    step: 'step_fixed_income_enrollment',
-    required: true,
-    verbatim_text:
-      'SAMPLE TEXT, NOT FOR USE. Placeholder fixed income risk disclosure from the mock service. Bonds carry ' +
-      'interest rate risk, credit risk and liquidity risk. The real wording comes from Bluum.',
-  },
-  {
-    id: 'dsc_extended_hours',
-    object: 'disclosure',
-    code: 'extended_hours_trading',
-    name: 'Extended hours trading',
-    version: '2026-01',
-    step: 'step_extended_hours',
-    required: false,
-    verbatim_text:
-      'SAMPLE TEXT, NOT FOR USE. Placeholder extended hours disclosure from the mock service. Trading outside ' +
-      'regular hours has lower liquidity and wider spreads.',
-  },
+  disclosure({ id: 'investor_agreement_ack', title: 'Customer agreement', step: 'step_9_broker_agreements', agreement_key: 'investor_agreement', text: `${SAMPLE} Customer agreement.` }),
+  disclosure({ id: 'margin_disclosure_ack', title: 'Margin disclosure', step: 'step_9_broker_agreements', agreement_key: 'margin_disclosure_acknowledged', text: `${SAMPLE} Margin disclosure.` }),
+  disclosure({ id: 'w8ben_certification_ack', title: 'W-8BEN tax certification', step: 'step_7_w8_certification', route: 'international', agreement_key: 'w8ben_certification', text: `${SAMPLE} W-8BEN certification.` }),
+  disclosure({ id: 'alpaca_library_form_crs', title: 'Customer relationship summary (Form CRS)', step: 'step_12_post_account', kind: 'pdf_link', url: 'https://example.com/sample-form-crs.pdf', requires_acknowledgement: false, text: undefined }),
+  disclosure({ id: 'bluum_platform_terms', title: 'Platform terms', source: 'bluum', step: 'platform_signup', text: `${SAMPLE} Platform terms.` }),
+  disclosure({ id: 'fixed_income_risk_ack', title: 'Bond and treasury risk disclosure', step: 'step_fixed_income_enrollment', text: `${SAMPLE} Bonds carry interest rate, credit and liquidity risk.` }),
+  disclosure({ id: 'extended_hours_ack', title: 'Extended hours trading', step: 'step_extended_hours', text: `${SAMPLE} Extended hours carry lower liquidity and wider spreads.` }),
 ]
+
+// Bluum's onboarding routes: us for US tax residents, international for the rest.
+const routeMatches = (d, route) => !route || route === 'all' || d.route === 'all' || d.route === route
 
 function buildOfferings() {
   const open = {
@@ -180,11 +155,14 @@ function buildOfferings() {
     country: 'ng',
     currency: 'NGN',
     issuer: 'Sample Infrastructure Plc',
-    price_per_unit: '12.50',
-    min_units: '1000',
-    unit_increment: '100',
-    opens_at: new Date(Date.now() - 3 * 864e5).toISOString(),
-    closes_at: new Date(Date.now() + 9 * 864e5).toISOString(),
+    offer_price: '12.50',
+    min_subscription_units: '1000',
+    max_units_per_investor: '50000',
+    withdrawal_allowed: true,
+    batch_size: '100',
+    window_opens_at: new Date(Date.now() - 3 * 864e5).toISOString(),
+    window_closes_at: new Date(Date.now() + 9 * 864e5).toISOString(),
+    extended_closes_at: new Date(Date.now() + 9 * 864e5 + 864e5).toISOString(),
     eligible_countries: ['ng', 'ke'],
     summary:
       'Sample offering created by the mock Bluum service so the application flow can be built. Figures are invented.',
@@ -198,11 +176,14 @@ function buildOfferings() {
     country: 'ng',
     currency: 'NGN',
     issuer: 'Sample Bank Plc',
-    price_per_unit: '8.00',
-    min_units: '500',
-    unit_increment: '100',
-    opens_at: new Date(Date.now() + 6 * 864e5).toISOString(),
-    closes_at: new Date(Date.now() + 20 * 864e5).toISOString(),
+    offer_price: '8.00',
+    min_subscription_units: '500',
+    max_units_per_investor: '20000',
+    withdrawal_allowed: true,
+    batch_size: '100',
+    window_opens_at: new Date(Date.now() + 6 * 864e5).toISOString(),
+    window_closes_at: new Date(Date.now() + 20 * 864e5).toISOString(),
+    extended_closes_at: new Date(Date.now() + 20 * 864e5 + 864e5).toISOString(),
     eligible_countries: ['ng'],
     summary: 'Sample rights issue from the mock service.',
   }
@@ -215,13 +196,16 @@ function buildOfferings() {
     country: 'ng',
     currency: 'NGN',
     issuer: 'Sample State Government',
-    price_per_unit: '1000.00',
-    min_units: '10',
-    unit_increment: '1',
+    offer_price: '1000.00',
+    min_subscription_units: '10',
+    max_units_per_investor: '500',
+    withdrawal_allowed: false,
+    batch_size: '1',
     coupon_rate: '16.50',
     tenor: '7 years',
-    opens_at: new Date(Date.now() - 1 * 864e5).toISOString(),
-    closes_at: new Date(Date.now() + 14 * 864e5).toISOString(),
+    window_opens_at: new Date(Date.now() - 1 * 864e5).toISOString(),
+    window_closes_at: new Date(Date.now() + 14 * 864e5).toISOString(),
+    extended_closes_at: new Date(Date.now() + 14 * 864e5 + 864e5).toISOString(),
     eligible_countries: ['ng'],
     summary: 'Sample public bond offer from the mock service.',
   }
@@ -234,11 +218,14 @@ function buildOfferings() {
     country: 'ke',
     currency: 'KES',
     issuer: 'Sample Agritech Plc',
-    price_per_unit: '22.00',
-    min_units: '100',
-    unit_increment: '100',
-    opens_at: new Date(Date.now() - 40 * 864e5).toISOString(),
-    closes_at: new Date(Date.now() - 20 * 864e5).toISOString(),
+    offer_price: '22.00',
+    min_subscription_units: '100',
+    max_units_per_investor: '10000',
+    withdrawal_allowed: true,
+    batch_size: '100',
+    window_opens_at: new Date(Date.now() - 40 * 864e5).toISOString(),
+    window_closes_at: new Date(Date.now() - 20 * 864e5).toISOString(),
+    extended_closes_at: new Date(Date.now() - 20 * 864e5 + 864e5).toISOString(),
     eligible_countries: ['ke'],
     summary: 'Sample closed and allotted offering from the mock service.',
   }
@@ -309,10 +296,11 @@ function createWallets(investorId) {
     object: 'wallet',
     investor_id: investorId,
     currency,
+    balance: '0.00',
     available_balance: '0.00',
-    settled_balance: '0.00',
     reserved_balance: '0.00',
     pending_balance: '0.00',
+    cash_withdrawable: '0.00',
     updated_at: nowIso(),
   }))
   state.wallets.set(investorId, wallets)
@@ -322,34 +310,48 @@ function createWallets(investorId) {
 const walletFor = (investorId, currency) =>
   (state.wallets.get(investorId) || []).find((w) => w.currency === currency)
 
+// Bluum's rule: balance is available plus reserved. Cash that is only held
+// for an application or an open order is reserved, and cannot be withdrawn.
+function syncWallet(w) {
+  w.balance = money(Number(w.available_balance) + Number(w.reserved_balance))
+  w.cash_withdrawable = money(Math.max(Number(w.available_balance), 0))
+  w.updated_at = nowIso()
+}
+
 function credit(investorId, currency, amount) {
   const w = walletFor(investorId, currency)
   if (!w) return
   w.available_balance = money(Number(w.available_balance) + Number(amount))
-  w.settled_balance = money(Number(w.settled_balance) + Number(amount))
-  w.updated_at = nowIso()
+  syncWallet(w)
 }
 
 function debit(investorId, currency, amount) {
   const w = walletFor(investorId, currency)
-  if (!w) throw mockError(400, 'BLUM-400-002', `No ${currency} wallet.`)
+  if (!w) throw mockError(400, 'BLUM-400-001', `The investor has no ${currency} wallet.`)
   if (Number(w.available_balance) < Number(amount)) {
-    throw mockError(400, 'BLUM-400-010', 'There is not enough cash in that wallet.')
+    throw mockError(400, 'BLUM-400-028', 'Insufficient funds in the wallet.')
   }
   w.available_balance = money(Number(w.available_balance) - Number(amount))
-  w.settled_balance = money(Number(w.settled_balance) - Number(amount))
-  w.updated_at = nowIso()
+  syncWallet(w)
 }
 
 function reserve(investorId, currency, amount) {
   const w = walletFor(investorId, currency)
-  if (!w) throw mockError(400, 'BLUM-400-002', `No ${currency} wallet.`)
+  if (!w) throw mockError(400, 'BLUM-400-001', `The investor has no ${currency} wallet.`)
   if (Number(w.available_balance) < Number(amount)) {
-    throw mockError(400, 'BLUM-400-010', 'There is not enough cash to apply for that amount.')
+    throw mockError(400, 'BLUM-400-028', 'Insufficient funds in the wallet.')
   }
   w.available_balance = money(Number(w.available_balance) - Number(amount))
   w.reserved_balance = money(Number(w.reserved_balance) + Number(amount))
-  w.updated_at = nowIso()
+  syncWallet(w)
+}
+
+function release(investorId, currency, amount) {
+  const w = walletFor(investorId, currency)
+  if (!w) return
+  w.reserved_balance = money(Number(w.reserved_balance) - Number(amount))
+  w.available_balance = money(Number(w.available_balance) + Number(amount))
+  syncWallet(w)
 }
 
 function addTransaction(investorId, tx) {
@@ -361,12 +363,16 @@ function addTransaction(investorId, tx) {
 const mockError = (status, code, message) => new BluumError({ status, code, message, raw: { mock: true } })
 
 // Fees: a flat illustrative schedule so the fee rows in the UI are exercised.
+const SANDBOX_USD_RATE = { USD: 1, NGN: 1500, GBP: 0.8, EUR: 0.92, KES: 129, GHS: 15 }
+const convert = (amount, from, to) =>
+  from === to ? Number(amount) : (Number(amount) / SANDBOX_USD_RATE[from]) * SANDBOX_USD_RATE[to]
+
 function feesFor(orderValue, currency) {
   const commission = Math.max(Number(orderValue) * 0.0015, currency === 'NGN' ? 50 : 0.5)
   const regulatory = Number(orderValue) * 0.0003
   return [
-    { type: 'commission', amount: money(commission), currency },
-    { type: 'regulatory', amount: money(regulatory), currency },
+    { name: 'Commission', amount: money(commission) },
+    { name: 'Regulatory fee', amount: money(regulatory) },
   ]
 }
 
@@ -418,11 +424,33 @@ function priceOrder(asset, body) {
   return { orderValue: qty * unit, quantity: String(qty), unitPrice: money(unit) }
 }
 
+const FUNDING_CURRENCIES = ['USD', 'NGN', 'GBP', 'EUR', 'KES', 'GHS']
+const decimalsOf = (v) => (String(v).split('.')[1] || '').length
+
+function checkOrderBody(body) {
+  if (body.funding_currency && !FUNDING_CURRENCIES.includes(body.funding_currency)) {
+    throw mockError(400, 'BLUM-400-004', `funding_currency must be one of ${FUNDING_CURRENCIES.join(', ')}.`)
+  }
+  if (body.quantity != null && decimalsOf(body.quantity) > 9) {
+    throw mockError(400, 'BLUM-400-004', 'quantity allows at most 9 decimal places.')
+  }
+  if (body.notional != null && decimalsOf(body.notional) > 2) {
+    throw mockError(400, 'BLUM-400-004', 'notional allows at most 2 decimal places.')
+  }
+  if (body.limit_price != null && decimalsOf(body.limit_price) > 4) {
+    throw mockError(400, 'BLUM-400-004', 'limit_price allows at most 4 decimal places.')
+  }
+  if (body.side === 'sell' && !body.quantity) {
+    throw mockError(400, 'BLUM-400-004', 'A sell needs a quantity.')
+  }
+}
+
 function estimateOrder(investorId, body) {
+  checkOrderBody(body)
   const asset = assetOrThrow(body.symbol)
   const { orderValue, quantity, unitPrice } = priceOrder(asset, body)
-  const fees = feesFor(orderValue, asset.currency)
-  const fee = totalFees(fees)
+  const fee_breakdown = feesFor(orderValue, asset.currency)
+  const fee = totalFees(fee_breakdown)
   const total = body.side === 'buy' ? orderValue + fee : orderValue - fee
   return {
     object: 'order_estimate',
@@ -433,8 +461,8 @@ function estimateOrder(investorId, body) {
     quantity,
     estimated_unit_price: unitPrice,
     order_value: money(orderValue),
-    fees,
-    total_fees: money(fee),
+    fee: money(fee),
+    fee_breakdown,
     estimated_total: money(total),
     settlement_date: isBond(asset)
       ? new Date(Date.now() + (asset.bond.settlement_convention === 'T+1' ? 1 : 2) * 864e5)
@@ -458,14 +486,28 @@ function placeOrder(investorId, body) {
   }
   const asset = assetOrThrow(body.symbol)
   const estimate = estimateOrder(investorId, body)
+  const fundingCurrency = body.funding_currency || asset.currency
+
+  if (state.halted?.has(asset.symbol)) {
+    throw mockError(409, 'BLUM-409-006', `Trading in ${asset.symbol} is halted.`)
+  }
+  if (state.marketClosed && !body.extended_hours) {
+    throw mockError(409, 'BLUM-409-005', 'The market is closed.')
+  }
+  if (body.extended_hours && !isBond(asset) && body.type !== 'limit') {
+    throw mockError(400, 'BLUM-400-004', 'Extended-hours orders must be limit orders.')
+  }
 
   if (body.side === 'sell') {
-    if (!body.quantity) throw mockError(400, 'BLUM-400-016', 'A sell needs a quantity.')
     if (Number(body.quantity) > settledQuantity(investorId, asset.symbol)) {
-      throw mockError(400, 'BLUM-400-017', 'Those shares have not settled yet, so they cannot be sold today.')
+      throw mockError(400, 'BLUM-400-017', 'Insufficient position: those shares are not available to sell.')
     }
   } else {
-    debit(investorId, asset.currency, estimate.estimated_total)
+    // Cash is taken from the funding wallet. Different currency from the
+    // asset is converted at a fixed sandbox rate.
+    const cost = convert(estimate.estimated_total, asset.currency, fundingCurrency)
+    debit(investorId, fundingCurrency, cost)
+    estimate._held = { currency: fundingCurrency, amount: money(cost) }
   }
 
   const order = {
@@ -482,9 +524,14 @@ function placeOrder(investorId, body) {
     notional: body.notional ? money(body.notional) : null,
     limit_price: body.limit_price ? money(body.limit_price) : null,
     filled_quantity: '0',
-    status: 'accepted',
+    status: 'pending',
+    extended_hours: Boolean(body.extended_hours),
+    funding_currency: fundingCurrency,
+    held: estimate._held || null,
     currency: asset.currency,
-    fees: estimate.fees,
+    fee: estimate.fee,
+    fee_breakdown: estimate.fee_breakdown,
+    average_price: null,
     order_value: estimate.order_value,
     estimated_total: estimate.estimated_total,
     settlement_date: estimate.settlement_date || null,
@@ -509,7 +556,7 @@ function placeOrder(investorId, body) {
 function fillOrder(investorId, order, asset) {
   order.status = 'filled'
   order.filled_quantity = order.quantity
-  order.filled_avg_price = order.limit_price || asset.price
+  order.average_price = order.limit_price || asset.price
   order.filled_at = nowIso()
   order.updated_at = nowIso()
 
@@ -559,7 +606,7 @@ function fillOrder(investorId, order, asset) {
       pos.settled_quantity = String(Math.max(Number(pos.settled_quantity) - qty, 0))
       pos.total_cost_basis = money(Number(pos.average_cost_basis) * Math.max(newQty, 0))
     }
-    const proceeds = Number(order.order_value) - totalFees(order.fees)
+    const proceeds = Number(order.order_value) - Number(order.fee)
     credit(investorId, asset.currency, proceeds)
     addTransaction(investorId, {
       type: 'sell',
@@ -606,23 +653,109 @@ on('POST', /^\/oauth\/token$/, (_m, { body }) => {
 on('POST', /^\/oauth\/revoke$/, () => ({ revoked: true }))
 
 // --- Investors ---
+const E164 = /^\+[1-9]\d{6,14}$/
+const ASCII = /^[\x20-\x7E]+$/
+const RANGE_FIELDS = ['annual_income', 'liquid_net_worth']
+const BOOL_FIELDS = ['is_control_person', 'is_affiliated_exchange_or_finra', 'is_politically_exposed', 'immediate_family_exposed']
+const REQUIRED_FIELDS = [
+  'account_type', 'first_name', 'last_name', 'date_of_birth', 'email', 'phone', 'address', 'tax_id', 'tax_id_type',
+  'country_of_tax_residence', 'country_of_citizenship', 'country_of_birth', 'funding_source', 'annual_income',
+  'liquid_net_worth', 'employment_status', 'signed_agreements',
+]
+
+function badField(param, message) {
+  const e = mockError(400, 'BLUM-400-001', message)
+  e.param = param
+  return e
+}
+
+function validateInvestorBody(b = {}) {
+  for (const f of REQUIRED_FIELDS) if (b[f] === undefined || b[f] === null || b[f] === '') throw badField(f, `${f} is required.`)
+  for (const f of BOOL_FIELDS) if (typeof b[f] !== 'boolean') throw badField(f, `${f} is required and must be true or false.`)
+  if (!ASCII.test(b.first_name) || !ASCII.test(b.last_name)) throw badField('first_name', 'Names must use Latin (ASCII) characters only.')
+  if (!E164.test(b.phone)) throw badField('phone', 'phone must be in international format, for example +2348012345678.')
+  if (!Array.isArray(b.funding_source) || !b.funding_source.length) throw badField('funding_source', 'funding_source must list at least one source.')
+  for (const f of RANGE_FIELDS) {
+    const r = b[f]
+    if (typeof r?.min !== 'string' || typeof r?.max !== 'string') throw badField(f, `${f} must be { min, max } with string values.`)
+  }
+  const a = b.address
+  if (!Array.isArray(a.street) || !a.street.length || !a.city || !a.country) throw badField('address', 'address needs street (a list), city and country.')
+  if (b.country_of_tax_residence === 'US' && (!a.state || !a.postal_code)) throw badField('address', 'US tax residents must give state and postal_code.')
+  const sa = b.signed_agreements
+  if (!Array.isArray(sa) || sa.length < 2) throw badField('signed_agreements', 'signed_agreements needs at least two entries.')
+  for (const x of sa) {
+    if (!x.type || !x.signed_at || !x.ip_address) throw badField('signed_agreements', 'Each agreement needs type, signed_at and ip_address.')
+  }
+  const types = sa.map((x) => x.type)
+  for (const t of ['investor_agreement', 'margin_disclosure_acknowledged']) {
+    if (!types.includes(t)) throw badField('signed_agreements', `signed_agreements must include ${t}.`)
+  }
+  if (b.country_of_tax_residence !== 'US' && !types.includes('w8ben_certification')) {
+    throw badField('signed_agreements', 'Non-US tax residents must also include w8ben_certification.')
+  }
+  if ((b.is_control_person || b.is_affiliated_exchange_or_finra) && !b.affiliated_company?.name) {
+    throw badField('affiliated_company', 'affiliated_company is required when you are a control person or affiliated with an exchange or FINRA.')
+  }
+  const dob = new Date(b.date_of_birth)
+  if (Number.isNaN(dob.getTime()) || Date.now() - dob.getTime() < 18 * 365.25 * 864e5) {
+    throw badField('date_of_birth', 'The applicant must be at least 18.')
+  }
+}
+
+const identityCheck = (investor) => investor.compliance_checks.find((c) => c.check_type === 'identity_verification')
+
+on('POST', /^\/investors\/eligibility$/, (_m, { body }) => {
+  const ok = Boolean(body?.date_of_birth && body?.country_of_tax_residence)
+  return { object: 'investor_eligibility', eligible: ok, reasons: ok ? [] : ['date_of_birth and country_of_tax_residence are required.'] }
+})
+
 on('POST', /^\/investors$/, (_m, { body }) => {
+  validateInvestorBody(body)
   const investorId = id('inv')
+  const verificationId = Math.random().toString(36).slice(2, 14)
   const investor = {
     id: investorId,
     object: 'investor',
+    created: Math.floor(Date.now() / 1000),
+    livemode: false,
+    metadata: body.metadata || {},
     status: 'onboarding',
-    email: body?.email || null,
-    first_name: body?.first_name || null,
-    last_name: body?.last_name || null,
-    country: body?.country || null,
-    kyc_mode: 'partner_managed',
-    created_at: nowIso(),
-    updated_at: nowIso(),
+    account_type: body.account_type,
+    management_type: body.management_type || 'self_directed',
+    first_name: body.first_name,
+    last_name: body.last_name,
+    email: body.email,
+    currency: 'USD',
+    balance: '0.00',
+    cip_submitted: false,
+    partner_managed_kyc: false,
+    country_of_tax_residence: body.country_of_tax_residence,
+    compliance_checks: [
+      {
+        workflow_id: id('cw'),
+        check_type: 'identity_verification',
+        status: 'pending',
+        provider: 'identity',
+        external_id: `inq_${verificationId}`,
+        verification_url: `https://verify.example.com/session/${verificationId}`,
+        verification_token: null,
+      },
+      { workflow_id: id('cw'), check_type: 'screening', status: 'pending', provider: 'screening', external_id: null, verification_url: null, verification_token: null },
+    ],
   }
   state.investors.set(investorId, investor)
   createWallets(investorId)
-  state.acceptances.set(investorId, [])
+  // Each signed agreement that maps to a disclosure is also an acceptance.
+  state.acceptances.set(
+    investorId,
+    body.signed_agreements
+      .map((a) => {
+        const d = DISCLOSURES.find((x) => x.agreement_key === a.type)
+        return d && { id: id('da'), object: 'disclosure_acceptance', investor_id: investorId, disclosure_id: d.id, version: d.version, signed_at: a.signed_at, ip_address: a.ip_address, user_agent: null, actor_ref: null, metadata: {} }
+      })
+      .filter(Boolean),
+  )
   return investor
 })
 
@@ -636,144 +769,290 @@ on('GET', /^\/investors\/(inv_[^/]+)\/document-requirements$/, () =>
   list([
     { kind: 'government_id', name: 'Government photo ID', required: true, formats: ['jpg', 'png', 'pdf'] },
     { kind: 'proof_of_address', name: 'Proof of address', required: true, formats: ['jpg', 'png', 'pdf'] },
-    { kind: 'tax_id', name: 'Tax identification number', required: false, formats: ['pdf'] },
   ]),
 )
 
-// Partner-managed identity check. The mock accepts the upload and puts the
-// investor under review, then activates it, which is what a sandbox CIP
-// simulate would do.
-on('POST', /^\/investors\/(inv_[^/]+)\/cip$/, (m) => {
+// Partner-managed CIP, only for tenants that have it switched on.
+on('POST', /^\/investors\/(inv_[^/]+)\/cip$/, (m, { formData }) => {
   const investor = state.investors.get(m[1])
   if (!investor) throw mockError(404, 'BLUM-404-001', 'No such investor.')
+  if (!investor.partner_managed_kyc) throw mockError(409, 'BLUM-409-002', 'Partner-managed KYC is not enabled for this tenant.')
+  for (const f of ['government_id_number', 'government_id_type', 'government_id_issuing_country', 'identity_document_front']) {
+    if (!formData?.get?.(f)) throw badField(f, `${f} is required.`)
+  }
+  investor.cip_submitted = true
   investor.status = 'under_review'
-  investor.updated_at = nowIso()
-  return { object: 'cip_submission', investor_id: investor.id, status: 'under_review', submitted_at: nowIso() }
+  return { object: 'cip_submission', investor_id: investor.id, status: 'under_review' }
 })
 
+// Sandbox helper: move an investor through the states a real check produces.
+// outcome: approved | rejected | documents_requested | documents_submitted
+on('POST', /^\/investors\/(inv_[^/]+)\/kyc\/simulate$/, (m, { body }) => {
+  const investor = state.investors.get(m[1])
+  if (!investor) throw mockError(404, 'BLUM-404-001', 'No such investor.')
+  const check = identityCheck(investor)
+  const outcome = body?.outcome || 'approved'
+  const map = {
+    approved: ['active', 'approved'],
+    rejected: ['declined', 'rejected'],
+    documents_requested: ['awaiting_documents', 'pending'],
+    documents_submitted: ['under_review', 'pending'],
+  }
+  if (!map[outcome]) throw badField('outcome', 'Unknown outcome.')
+  investor.status = map[outcome][0]
+  check.status = map[outcome][1]
+  if (outcome === 'approved') investor.compliance_checks.find((c) => c.check_type === 'screening').status = 'approved'
+  return investor
+})
+// Older name kept so existing helper screens keep working.
 on('POST', /^\/investors\/(inv_[^/]+)\/cip\/simulate$/, (m, { body }) => {
   const investor = state.investors.get(m[1])
   if (!investor) throw mockError(404, 'BLUM-404-001', 'No such investor.')
-  investor.status = body?.outcome === 'declined' ? 'declined' : 'active'
-  investor.updated_at = nowIso()
+  const outcome = body?.outcome === 'declined' ? 'rejected' : 'approved'
+  investor.status = outcome === 'approved' ? 'active' : 'declined'
+  identityCheck(investor).status = outcome
   return investor
 })
 
 on('GET', /^\/investors\/(inv_[^/]+)\/compliance$/, (m) => {
   const investor = state.investors.get(m[1])
-  return {
-    object: 'compliance',
-    investor_id: m[1],
-    status: investor?.status === 'active' ? 'passed' : 'in_progress',
-    workflows: list([
-      { id: 'cmp_identity', name: 'Identity', status: investor?.status === 'active' ? 'passed' : 'pending' },
-      { id: 'cmp_watchlist', name: 'Watchlist screening', status: investor?.status === 'active' ? 'passed' : 'pending' },
-    ]).data,
-  }
+  if (!investor) throw mockError(404, 'BLUM-404-001', 'No such investor.')
+  return { object: 'compliance', investor_id: m[1], workflows: investor.compliance_checks }
 })
 
 // --- Disclosures ---
-on('GET', /^\/disclosures$/, (_m, { query }) =>
-  list(query?.step ? DISCLOSURES.filter((d) => d.step === query.step) : DISCLOSURES),
-)
+on('GET', /^\/disclosures$/, (_m, { query }) => {
+  let items = DISCLOSURES
+  if (query?.source) items = items.filter((d) => d.source === query.source)
+  if (query?.route) items = items.filter((d) => routeMatches(d, query.route))
+  if (query?.step) items = items.filter((d) => d.step === query.step)
+  if (query?.requires_acknowledgement === 'true') items = items.filter((d) => d.requires_acknowledgement)
+  return { ...list(items), revision: '2026-05-08' }
+})
 on('GET', /^\/disclosures\/([^/]+)$/, (m) => {
-  const d = DISCLOSURES.find((x) => x.id === m[1] || x.code === m[1])
+  const d = DISCLOSURES.find((x) => x.id === m[1])
   if (!d) throw mockError(404, 'BLUM-404-004', 'No such disclosure.')
   return d
 })
 on('GET', /^\/investors\/(inv_[^/]+)\/disclosures\/outstanding$/, (m, { query }) => {
-  const accepted = new Set((state.acceptances.get(m[1]) || []).map((a) => a.disclosure_id))
-  const step = query?.step
-  // Without a step, only the account-opening disclosures are outstanding.
-  // Product disclosures (bonds, extended hours) appear when their step is
-  // asked for, which is how Bluum describes it.
-  const pool = step
-    ? DISCLOSURES.filter((d) => d.step === step)
-    : DISCLOSURES.filter((d) => d.required && d.step === 'step_account_opening')
-  return list(pool.filter((d) => !accepted.has(d.id)))
+  const accepted = new Map((state.acceptances.get(m[1]) || []).map((a) => [a.disclosure_id, a.version]))
+  // Product disclosures only appear when their step is asked for.
+  const productSteps = ['step_fixed_income_enrollment', 'step_extended_hours', 'step_hyc_enrollment', 'step_cash_management_enrollment']
+  let pool = DISCLOSURES.filter((d) => d.requires_acknowledgement)
+  pool = query?.step ? pool.filter((d) => d.step === query.step) : pool.filter((d) => !productSteps.includes(d.step))
+  pool = pool.filter((d) => routeMatches(d, query?.route))
+  return list(pool.filter((d) => accepted.get(d.id) !== d.version))
 })
-on('GET', /^\/investors\/(inv_[^/]+)\/disclosures\/acceptances$/, (m) => list(state.acceptances.get(m[1]) || []))
+on('GET', /^\/investors\/(inv_[^/]+)\/disclosures\/acceptances$/, (m, { query }) => {
+  let items = state.acceptances.get(m[1]) || []
+  if (query?.disclosure_id) items = items.filter((a) => a.disclosure_id === query.disclosure_id)
+  return list(items)
+})
+// One acceptance per call, as Bluum takes them. A list in one body is not accepted.
 on('POST', /^\/investors\/(inv_[^/]+)\/disclosures\/acceptances$/, (m, { body }) => {
-  const arr = state.acceptances.get(m[1]) || []
-  const items = body?.acceptances || [body]
-  const created = items.map((a) => ({
-    id: id('acc'),
+  requireInvestor(m[1])
+  if (!body?.disclosure_id) throw badField('disclosure_id', 'disclosure_id is required.')
+  const d = DISCLOSURES.find((x) => x.id === body.disclosure_id)
+  if (!d) throw mockError(404, 'BLUM-404-004', 'No such disclosure.')
+  if (d.kind === 'html' && !body.signed_agreement_id) throw badField('signed_agreement_id', 'signed_agreement_id is required for html disclosures.')
+  const acceptance = {
+    id: id('da'),
     object: 'disclosure_acceptance',
+    created: Math.floor(Date.now() / 1000),
     investor_id: m[1],
-    disclosure_id: a.disclosure_id,
-    version: a.version,
-    accepted_at: a.accepted_at || nowIso(),
-    ip_address: a.ip_address || null,
-  }))
-  state.acceptances.set(m[1], [...arr, ...created])
-  return list(created)
+    disclosure_id: d.id,
+    version: body.version || d.version,
+    signed_at: body.signed_at || nowIso(),
+    livemode: false,
+    metadata: body.metadata || {},
+    ip_address: body.ip_address || null,
+    user_agent: body.user_agent || null,
+    actor_ref: body.actor_ref || null,
+  }
+  state.acceptances.set(m[1], [...(state.acceptances.get(m[1]) || []), acceptance])
+  return acceptance
 })
 
 // --- Wallets, deposits, withdrawals ---
 on('GET', /^\/investors\/(inv_[^/]+)\/wallets$/, (m) => list(state.wallets.get(m[1]) || createWallets(m[1])))
 
-on('GET', /^\/investors\/(inv_[^/]+)\/funding-sources$/, (m) => list(state.fundingSources.get(m[1]) || []))
+// Methods Bluum accepts, and the currencies each one is offered in.
+const DEPOSIT_METHODS = {
+  ach: ['USD'],
+  card: ['USD'],
+  wire: ['USD'],
+  international_wire: ['USD', 'GBP', 'EUR'],
+  manual_bank_transfer: ['NGN', 'KES', 'GHS'],
+}
+const WITHDRAWAL_METHODS = {
+  ach: ['USD'],
+  wire: ['USD'],
+  international_wire: ['USD', 'GBP', 'EUR'],
+  manual_bank_transfer: ['NGN', 'KES', 'GHS'],
+}
+const WITHDRAWAL_MINIMUM = { NGN: 2000, KES: 500, GHS: 50, USD: 10, GBP: 10, EUR: 10 }
+
+const requireInvestor = (investorId) => {
+  const inv = state.investors.get(investorId)
+  if (!inv) throw mockError(404, 'BLUM-404-001', 'No such investor.')
+  return inv
+}
+const requireActive = (investorId) => {
+  const inv = requireInvestor(investorId)
+  if (inv.status !== 'active') throw mockError(403, 'BLUM-403-003', 'The investor is not active.')
+  return inv
+}
+
+// Bluum asks for an Idempotency-Key on money movements. The same key with the
+// same body returns the first answer; with a different body it is a conflict.
+const idempotencyStore = new Map()
+function withIdempotency(idempotencyKey, scope, body, fn) {
+  if (!idempotencyKey) throw mockError(400, 'BLUM-400-027', 'An Idempotency-Key header is required.')
+  const k = `${scope}:${idempotencyKey}`
+  const fingerprint = JSON.stringify(body || {})
+  const seen = idempotencyStore.get(k)
+  if (seen) {
+    if (seen.fingerprint !== fingerprint) {
+      throw mockError(409, 'BLUM-409-001', 'That Idempotency-Key was already used with different details.')
+    }
+    return seen.response
+  }
+  const response = fn()
+  idempotencyStore.set(k, { fingerprint, response })
+  return response
+}
+
+const maskTail = (n) => `******${String(n).slice(-4)}`
+
+on('GET', /^\/investors\/(inv_[^/]+)\/funding-sources$/, (m, { query }) => {
+  let items = state.fundingSources.get(m[1]) || []
+  items = items.filter((f) => f.status !== 'disconnected')
+  if (query?.type && query.type !== 'all') items = items.filter((f) => f.type === query.type)
+  return list(items)
+})
 on('POST', /^\/investors\/(inv_[^/]+)\/funding-sources\/connect$/, (m, { body }) => {
+  requireInvestor(m[1])
+  if (body?.type === 'plaid') {
+    if (!body.public_token) throw mockError(400, 'BLUM-400-001', 'public_token is required for a Plaid connection.')
+    const fs = fundingSourceObject(m[1], { type: 'plaid', bank_name: 'Sample Plaid Bank', account_holder_name: 'Sample Holder', account_number: '000000006789', bank_account_type: 'CHECKING', routing_number: '021000021' }, true)
+    return list([fs])
+  }
+  if (body?.type !== 'manual') throw mockError(400, 'BLUM-400-001', 'type must be plaid or manual.')
+  for (const f of ['bank_name', 'account_holder_name', 'account_number']) {
+    if (!body[f]) throw mockError(400, 'BLUM-400-001', `${f} is required.`)
+  }
+  if (String(body.account_number).length < 4) throw mockError(400, 'BLUM-400-001', 'account_number must be at least 4 characters.')
+  if (body.routing_number && String(body.routing_number).length !== 9) {
+    throw mockError(400, 'BLUM-400-001', 'routing_number must be exactly 9 characters.')
+  }
+  return fundingSourceObject(m[1], body, false)
+})
+function fundingSourceObject(investorId, body, masked) {
   const fs = {
     id: id('fs'),
     object: 'funding_source',
-    investor_id: m[1],
-    type: body?.type || 'bank_account',
-    bank_name: body?.bank_name || 'Sample Bank',
-    account_mask: String(body?.account_number || '000000').slice(-4),
-    currency: body?.currency || 'NGN',
+    created: Math.floor(Date.now() / 1000),
+    metadata: body.metadata || {},
+    type: body.type,
     status: 'active',
-    created_at: nowIso(),
+    bank_name: body.bank_name || null,
+    account_holder_name: body.account_holder_name || null,
+    bank_account_type: body.bank_account_type || null,
+    account_number: masked ? maskTail(body.account_number) : body.account_number,
+    routing_number: body.routing_number || null,
+    swift_code: body.swift_code || null,
+    iban: body.iban ? maskTail(body.iban) : null,
+    bank_code: body.bank_code || null,
+    country: body.country || null,
+    currency: body.currency || null,
+    wire_payout_complete: Boolean(body.swift_code || body.iban),
+    updated_at: nowIso(),
   }
-  state.fundingSources.set(m[1], [...(state.fundingSources.get(m[1]) || []), fs])
+  state.fundingSources.set(investorId, [...(state.fundingSources.get(investorId) || []), fs])
+  return fs
+}
+on('PATCH', /^\/investors\/(inv_[^/]+)\/funding-sources\/(fs_[^/]+)$/, (m, { body }) => {
+  const fs = (state.fundingSources.get(m[1]) || []).find((f) => f.id === m[2])
+  if (!fs) throw mockError(404, 'BLUM-404-001', 'No such funding source.')
+  if (!body || !Object.keys(body).length) throw mockError(400, 'BLUM-400-001', 'The body must contain at least one field.')
+  Object.assign(fs, body, { updated_at: nowIso() })
   return fs
 })
-on('GET', /^\/banks$/, () =>
-  list([
-    { code: '058', name: 'Sample Bank One', country: 'ng' },
-    { code: '011', name: 'Sample Bank Two', country: 'ng' },
-    { code: '033', name: 'Sample Bank Three', country: 'ng' },
-  ]),
-)
+on('DELETE', /^\/investors\/(inv_[^/]+)\/funding-sources\/(fs_[^/]+)$/, (m) => {
+  const fs = (state.fundingSources.get(m[1]) || []).find((f) => f.id === m[2])
+  if (!fs) throw mockError(404, 'BLUM-404-001', 'No such funding source.')
+  fs.status = 'disconnected'
+  return { id: fs.id, object: 'funding_source', deleted: true }
+})
 
-on('POST', /^\/investors\/(inv_[^/]+)\/deposits$/, (m, { body }) => {
-  const investorId = m[1]
-  const currency = body?.currency || 'NGN'
-  const method = body?.method || 'manual_bank_transfer'
-  const deposit = {
-    id: id('dep'),
-    object: 'deposit',
-    investor_id: investorId,
-    amount: money(body?.amount || 0),
-    currency,
-    method,
-    status: 'pending',
-    created_at: nowIso(),
-  }
-  if (method === 'manual_bank_transfer' || method === 'wire' || method === 'international_wire') {
-    deposit.reference_code = `DVD${Math.random().toString(36).slice(2, 8).toUpperCase()}`
-    deposit.bank_details = {
+const BANKS = {
+  NG: [['Sample Bank One', '058'], ['Sample Bank Two', '011'], ['Sample Bank Three', '033']],
+  KE: [['Sample Kenya Bank A', '01'], ['Sample Kenya Bank B', '02']],
+}
+const COUNTRY_CURRENCY = { NG: 'NGN', KE: 'KES' }
+on('GET', /^\/banks$/, (_m, { query }) => {
+  if (!query?.country) throw mockError(400, 'BLUM-400-001', 'country is required.')
+  const cc = String(query.country).toUpperCase()
+  return list((BANKS[cc] || []).map(([name, code]) => ({
+    object: 'bank', livemode: false, name, code, bank_code: code, country: cc, currency: COUNTRY_CURRENCY[cc],
+  })))
+})
+
+function methodDetailsFor(method, currency, amount) {
+  if (!['manual_bank_transfer', 'wire', 'international_wire'].includes(method)) return null
+  return {
+    reference_code: `DVD${Math.random().toString(36).slice(2, 8).toUpperCase()}`,
+    bank_details: {
       bank_name: 'Sample Settlement Bank',
       account_name: 'Bluum Finance Client Account (sample)',
       account_number: '0000000000',
-      note: 'Sample details from the mock service. Never use for a real transfer.',
-    }
-    deposit.expires_at = new Date(Date.now() + 3 * 864e5).toISOString()
-  } else {
-    // ACH and card complete at once in the mock, so trading can be tested.
-    deposit.status = 'completed'
-    deposit.completed_at = nowIso()
-    credit(investorId, currency, deposit.amount)
-    addTransaction(investorId, {
-      type: 'deposit',
-      amount: deposit.amount,
-      currency,
-      description: `Deposit by ${method}`,
-    })
+      instructions: `Send exactly ${money(amount)} ${currency} and quote the reference code. Sample details from the mock service, never use for a real transfer.`,
+    },
+    expires_at: new Date(Date.now() + 3 * 864e5).toISOString(),
   }
-  state.deposits.set(investorId, [deposit, ...(state.deposits.get(investorId) || [])])
-  return deposit
+}
+
+on('POST', /^\/investors\/(inv_[^/]+)\/deposits$/, (m, { body, idempotencyKey }) => {
+  const investorId = m[1]
+  requireActive(investorId)
+  return withIdempotency(idempotencyKey, investorId, body, () => {
+    const { method, currency = 'USD' } = body || {}
+    if (!(Number(body?.amount) > 0)) throw mockError(400, 'BLUM-400-001', 'amount must be greater than zero.')
+    if (!DEPOSIT_METHODS[method]) throw mockError(400, 'BLUM-400-001', `method must be one of ${Object.keys(DEPOSIT_METHODS).join(', ')}.`)
+    if (!DEPOSIT_METHODS[method].includes(currency)) {
+      throw mockError(400, 'BLUM-400-001', `${method} is not available for ${currency}.`)
+    }
+    if (method === 'ach') {
+      const fs = (state.fundingSources.get(investorId) || []).find((f) => f.id === body.funding_source_id && f.status === 'active')
+      if (!fs) throw mockError(400, 'BLUM-400-001', 'ach needs a funding_source_id of an active funding source.')
+    }
+    const deposit = {
+      id: id('dep'),
+      object: 'deposit',
+      created: Math.floor(Date.now() / 1000),
+      investor_id: investorId,
+      amount: money(body.amount),
+      currency,
+      method,
+      description: body.description || null,
+      funding_source_id: body.funding_source_id || null,
+      status: 'pending',
+      method_details: methodDetailsFor(method, currency, body.amount),
+    }
+    state.deposits.set(investorId, [deposit, ...(state.deposits.get(investorId) || [])])
+    // Card and ACH settle at once in the mock so trading can be tested;
+    // bank transfers stay pending until they are simulated.
+    if (method === 'ach' || method === 'card') completeDeposit(investorId, deposit)
+    return deposit
+  })
 })
+
+function completeDeposit(investorId, d) {
+  d.status = 'completed'
+  d.completed_at = nowIso()
+  credit(investorId, d.currency, d.amount)
+  addTransaction(investorId, { type: 'deposit', amount: d.amount, currency: d.currency, description: `Deposit by ${d.method}` })
+}
 
 on('GET', /^\/investors\/(inv_[^/]+)\/deposits$/, (m) => list(state.deposits.get(m[1]) || []))
 on('GET', /^\/investors\/(inv_[^/]+)\/deposits\/(dep_[^/]+)$/, (m) => {
@@ -781,62 +1060,91 @@ on('GET', /^\/investors\/(inv_[^/]+)\/deposits\/(dep_[^/]+)$/, (m) => {
   if (!d) throw mockError(404, 'BLUM-404-005', 'No such deposit.')
   return d
 })
+on('POST', /^\/investors\/(inv_[^/]+)\/deposits\/(dep_[^/]+)\/cancel$/, (m) => {
+  const d = (state.deposits.get(m[1]) || []).find((x) => x.id === m[2])
+  if (!d) throw mockError(404, 'BLUM-404-005', 'No such deposit.')
+  if (d.status !== 'pending') throw mockError(409, 'BLUM-409-002', 'Only a pending deposit can be cancelled.')
+  d.status = 'cancelled'
+  return d
+})
 on('POST', /^\/investors\/(inv_[^/]+)\/deposits\/(dep_[^/]+)\/simulate$/, (m) => {
   const d = (state.deposits.get(m[1]) || []).find((x) => x.id === m[2])
   if (!d) throw mockError(404, 'BLUM-404-005', 'No such deposit.')
-  if (d.status !== 'completed') {
-    d.status = 'completed'
-    d.completed_at = nowIso()
-    credit(m[1], d.currency, d.amount)
-    addTransaction(m[1], {
-      type: 'deposit',
-      amount: d.amount,
-      currency: d.currency,
-      description: 'Deposit received',
-    })
-  }
+  if (d.status === 'pending') completeDeposit(m[1], d)
   return d
 })
 
-on('POST', /^\/investors\/(inv_[^/]+)\/withdrawals\/quote$/, (_m, { body }) => {
-  const amount = Number(body?.amount || 0)
-  const fee = body?.currency === 'NGN' ? 100 : 2
+function withdrawalFee(method, currency) {
+  if (currency === 'NGN') return 100
+  if (currency === 'KES') return 50
+  return method === 'ach' ? 0 : 25
+}
+function checkWithdrawal(investorId, body, needSource) {
+  const { method, currency = 'USD' } = body || {}
+  if (!WITHDRAWAL_METHODS[method]) throw mockError(400, 'BLUM-400-001', `method must be one of ${Object.keys(WITHDRAWAL_METHODS).join(', ')}.`)
+  if (!WITHDRAWAL_METHODS[method].includes(currency)) throw mockError(400, 'BLUM-400-001', `${method} is not available for ${currency}.`)
+  if (!(Number(body?.amount) > 0)) throw mockError(400, 'BLUM-400-001', 'amount must be greater than zero.')
+  const minimum = WITHDRAWAL_MINIMUM[currency] || 10
+  if (Number(body.amount) < minimum) throw mockError(400, 'BLUM-400-001', `The smallest withdrawal is ${money(minimum)} ${currency}.`)
+  if (needSource) {
+    const fs = (state.fundingSources.get(investorId) || []).find((f) => f.id === body.funding_source_id && f.status === 'active')
+    if (!fs) throw mockError(400, 'BLUM-400-001', 'funding_source_id must be an active funding source.')
+  }
+  return { method, currency, minimum, fee: withdrawalFee(method, currency) }
+}
+
+on('POST', /^\/investors\/(inv_[^/]+)\/withdrawals\/quote$/, (m, { body }) => {
+  requireInvestor(m[1])
+  const { currency, minimum, fee } = checkWithdrawal(m[1], body, false)
   return {
     object: 'withdrawal_quote',
-    amount: money(amount),
+    amount: money(body.amount),
+    method: body.method,
+    currency,
     fee_amount: money(fee),
-    total_amount: money(amount + fee),
-    currency: body?.currency || 'NGN',
-    minimum_amount: body?.currency === 'NGN' ? '1000.00' : '10.00',
+    total_amount: money(Number(body.amount) + fee),
+    minimum_amount: money(minimum),
   }
 })
 
-on('POST', /^\/investors\/(inv_[^/]+)\/withdrawals$/, (m, { body }) => {
+on('POST', /^\/investors\/(inv_[^/]+)\/withdrawals$/, (m, { body, idempotencyKey }) => {
   const investorId = m[1]
-  const currency = body?.currency || 'NGN'
-  const fee = currency === 'NGN' ? 100 : 2
-  debit(investorId, currency, Number(body?.amount || 0) + fee)
-  const wd = {
-    id: id('wd'),
-    object: 'withdrawal',
-    investor_id: investorId,
-    amount: money(body?.amount || 0),
-    fee_amount: money(fee),
-    currency,
-    funding_source_id: body?.funding_source_id || null,
-    status: 'pending',
-    created_at: nowIso(),
-  }
-  state.withdrawals.set(investorId, [wd, ...(state.withdrawals.get(investorId) || [])])
-  addTransaction(investorId, {
-    type: 'withdrawal',
-    amount: `-${wd.amount}`,
-    currency,
-    description: 'Withdrawal requested',
+  requireActive(investorId)
+  return withIdempotency(idempotencyKey, investorId, body, () => {
+    const { method, currency, fee } = checkWithdrawal(investorId, body, true)
+    debit(investorId, currency, Number(body.amount) + fee)
+    const wd = {
+      id: id('wd'),
+      object: 'withdrawal',
+      created: Math.floor(Date.now() / 1000),
+      investor_id: investorId,
+      amount: money(body.amount),
+      fee_amount: money(fee),
+      total_amount: money(Number(body.amount) + fee),
+      currency,
+      method,
+      funding_source_id: body.funding_source_id,
+      status: 'pending',
+    }
+    state.withdrawals.set(investorId, [wd, ...(state.withdrawals.get(investorId) || [])])
+    addTransaction(investorId, { type: 'withdrawal', amount: `-${wd.total_amount}`, currency, description: 'Withdrawal requested' })
+    return wd
   })
-  return wd
 })
 on('GET', /^\/investors\/(inv_[^/]+)\/withdrawals$/, (m) => list(state.withdrawals.get(m[1]) || []))
+on('GET', /^\/investors\/(inv_[^/]+)\/withdrawals\/(wd_[^/]+)$/, (m) => {
+  const w = (state.withdrawals.get(m[1]) || []).find((x) => x.id === m[2])
+  if (!w) throw mockError(404, 'BLUM-404-001', 'No such withdrawal.')
+  return w
+})
+on('POST', /^\/investors\/(inv_[^/]+)\/withdrawals\/(wd_[^/]+)\/cancel$/, (m) => {
+  const w = (state.withdrawals.get(m[1]) || []).find((x) => x.id === m[2])
+  if (!w) throw mockError(404, 'BLUM-404-001', 'No such withdrawal.')
+  if (w.status !== 'pending') throw mockError(409, 'BLUM-409-002', 'That withdrawal is already being paid out or has finished.')
+  w.status = 'cancelled'
+  credit(m[1], w.currency, w.total_amount)
+  return w
+})
 
 // --- Assets ---
 const allAssets = () => [...state.assets.values()]
@@ -972,10 +1280,31 @@ on('GET', /^\/investors\/(inv_[^/]+)\/orders\/(ord_[^/]+)$/, (m) => {
 on('POST', /^\/investors\/(inv_[^/]+)\/orders\/(ord_[^/]+)\/cancel$/, (m) => {
   const o = (state.orders.get(m[1]) || []).find((x) => x.id === m[2])
   if (!o) throw mockError(404, 'BLUM-404-006', 'No such order.')
-  if (o.status === 'filled') throw mockError(409, 'BLUM-409-002', 'That order has already been filled.')
-  o.status = 'canceled'
+  if (!['pending', 'partial'].includes(o.status)) {
+    throw mockError(409, 'BLUM-400-031', 'This order can no longer be cancelled.')
+  }
+  // Bluum answers pending_cancel first; the simulate call (or a webhook in
+  // live mode) completes it.
+  o.status = 'pending_cancel'
   o.updated_at = nowIso()
-  if (o.side === 'buy') credit(m[1], o.currency, o.estimated_total)
+  return o
+})
+on('POST', /^\/investors\/(inv_[^/]+)\/orders\/(ord_[^/]+)\/simulate-cancel$/, (m) => {
+  const o = (state.orders.get(m[1]) || []).find((x) => x.id === m[2])
+  if (!o) throw mockError(404, 'BLUM-404-006', 'No such order.')
+  if (o.status !== 'pending_cancel') return o
+  o.status = 'cancelled'
+  o.updated_at = nowIso()
+  if (o.side === 'buy' && o.held) credit(m[1], o.held.currency, o.held.amount)
+  return o
+})
+on('POST', /^\/investors\/(inv_[^/]+)\/orders\/(ord_[^/]+)\/simulate-expire$/, (m) => {
+  const o = (state.orders.get(m[1]) || []).find((x) => x.id === m[2])
+  if (!o) throw mockError(404, 'BLUM-404-006', 'No such order.')
+  if (!['pending', 'partial'].includes(o.status)) return o
+  o.status = 'expired'
+  o.updated_at = nowIso()
+  if (o.side === 'buy' && o.held) credit(m[1], o.held.currency, o.held.amount)
   return o
 })
 on('POST', /^\/investors\/(inv_[^/]+)\/orders\/(ord_[^/]+)\/simulate$/, (m) => {
@@ -1030,44 +1359,76 @@ on('GET', /^\/offerings\/(off_[^/]+)$/, (m) => {
   if (!o) throw mockError(404, 'BLUM-404-008', 'No such offering.')
   return o
 })
+const inWindow = (o, now = Date.now()) =>
+  now >= Date.parse(o.window_opens_at) && now <= Date.parse(o.window_closes_at)
+
 on('POST', /^\/investors\/(inv_[^/]+)\/subscription$/, (m, { body }) => {
   const investorId = m[1]
   const offering = state.offerings.find((x) => x.id === body?.offering_id)
   if (!offering) throw mockError(404, 'BLUM-404-008', 'No such offering.')
-  if (offering.status !== 'OPEN') throw mockError(409, 'BLUM-409-003', 'That offering is not open for applications.')
-  const units = Number(body?.units || 0)
-  if (units < Number(offering.min_units)) {
-    throw mockError(400, 'BLUM-400-030', `The smallest application is ${offering.min_units} units.`)
+  if (body.prospectus_acknowledged !== true) {
+    throw mockError(400, 'BLUM-400-004', 'prospectus_acknowledged must be true.')
   }
-  if (units % Number(offering.unit_increment) !== 0) {
-    throw mockError(400, 'BLUM-400-031', `Units must be a multiple of ${offering.unit_increment}.`)
+  if (typeof body.quantity !== 'string' || !/^\d+$/.test(body.quantity)) {
+    throw mockError(400, 'BLUM-400-004', 'quantity must be a whole number sent as a string.')
   }
-  const amount = units * Number(offering.price_per_unit)
+  if (body.funding_currency && !['USD', 'NGN', 'GBP', 'EUR', 'KES', 'GHS'].includes(body.funding_currency)) {
+    throw mockError(400, 'BLUM-400-004', 'funding_currency is not supported.')
+  }
+  if (offering.status !== 'OPEN' || !inWindow(offering)) {
+    throw mockError(409, 'BLUM-409-013', 'That offering is not open for applications.')
+  }
+  const units = Number(body.quantity)
+  if (units < Number(offering.min_subscription_units)) {
+    throw mockError(400, 'BLUM-400-041', `The smallest application is ${offering.min_subscription_units} units.`)
+  }
+  if (units % Number(offering.batch_size) !== 0) {
+    throw mockError(400, 'BLUM-400-041', `Units must be a multiple of ${offering.batch_size}.`)
+  }
+  const existing = (state.subscriptions.get(investorId) || []).filter(
+    (x) => x.offering_id === offering.id && !['WITHDRAWN', 'CANCELLED', 'REJECTED'].includes(x.status),
+  )
+  const already = existing.reduce((sum, x) => sum + Number(x.quantity), 0)
+  if (already + units > Number(offering.max_units_per_investor)) {
+    throw mockError(422, 'BLUM-422-004', `The most one investor can apply for is ${offering.max_units_per_investor} units.`)
+  }
+  const amount = units * Number(offering.offer_price)
+  const fundingCurrency = body.funding_currency || offering.currency
+  const hold = convert(amount, offering.currency, fundingCurrency)
   // Cash is held, not spent, until allotment.
-  reserve(investorId, offering.currency, amount)
+  reserve(investorId, fundingCurrency, hold)
   const sub = {
     id: id('sub'),
     object: 'subscription',
     investor_id: investorId,
     offering_id: offering.id,
     offering_name: offering.name,
-    units: String(units),
-    price_per_unit: offering.price_per_unit,
-    amount: money(amount),
+    quantity: String(units),
+    offer_price: offering.offer_price,
+    consideration_amount: money(amount),
+    wallet_hold_amount: money(hold),
+    funding_currency: fundingCurrency,
+    allotted_units: '0',
     currency: offering.currency,
     status: 'APPLIED',
+    withdrawal_allowed: Boolean(offering.withdrawal_allowed),
     created_at: nowIso(),
   }
   state.subscriptions.set(investorId, [sub, ...(state.subscriptions.get(investorId) || [])])
   addTransaction(investorId, {
     type: 'offering_application',
-    amount: `-${sub.amount}`,
-    currency: sub.currency,
+    amount: `-${sub.wallet_hold_amount}`,
+    currency: fundingCurrency,
     description: `Applied for ${units} units of ${offering.name}`,
   })
   return sub
 })
-on('GET', /^\/investors\/(inv_[^/]+)\/subscriptions$/, (m) => list(state.subscriptions.get(m[1]) || []))
+on('GET', /^\/investors\/(inv_[^/]+)\/subscriptions$/, (m, { query }) => {
+  let items = state.subscriptions.get(m[1]) || []
+  if (query?.offering_id) items = items.filter((x) => x.offering_id === query.offering_id)
+  if (query?.status) items = items.filter((x) => x.status === query.status)
+  return list(items)
+})
 on('GET', /^\/investors\/(inv_[^/]+)\/subscriptions\/(sub_[^/]+)$/, (m) => {
   const s = (state.subscriptions.get(m[1]) || []).find((x) => x.id === m[2])
   if (!s) throw mockError(404, 'BLUM-404-009', 'No such application.')
@@ -1076,13 +1437,16 @@ on('GET', /^\/investors\/(inv_[^/]+)\/subscriptions\/(sub_[^/]+)$/, (m) => {
 on('POST', /^\/investors\/(inv_[^/]+)\/subscriptions\/(sub_[^/]+)\/withdraw$/, (m) => {
   const s = (state.subscriptions.get(m[1]) || []).find((x) => x.id === m[2])
   if (!s) throw mockError(404, 'BLUM-404-009', 'No such application.')
-  if (s.status !== 'APPLIED') throw mockError(409, 'BLUM-409-004', 'That application can no longer be withdrawn.')
-  s.status = 'WITHDRAWN'
-  const w = walletFor(m[1], s.currency)
-  if (w) {
-    w.reserved_balance = money(Number(w.reserved_balance) - Number(s.amount))
-    w.available_balance = money(Number(w.available_balance) + Number(s.amount))
+  const offering = state.offerings.find((x) => x.id === s.offering_id)
+  if (!offering?.withdrawal_allowed) {
+    throw mockError(409, 'BLUM-409-002', 'This offer does not allow applications to be withdrawn.')
   }
+  if (offering.status !== 'OPEN' || !inWindow(offering)) {
+    throw mockError(409, 'BLUM-409-013', 'The offer is no longer open, so the application cannot be withdrawn.')
+  }
+  if (s.status !== 'APPLIED') throw mockError(409, 'BLUM-409-002', 'That application can no longer be withdrawn.')
+  s.status = 'WITHDRAWN'
+  release(m[1], s.funding_currency, s.wallet_hold_amount)
   return s
 })
 
@@ -1180,15 +1544,36 @@ on('GET', /^\/news$/, () =>
 )
 
 // --- Webhooks (registration) ---
-on('POST', /^\/webhooks$/, (_m, { body }) => ({
-  id: id('wh'),
-  object: 'webhook',
-  url: body?.url,
-  events: body?.events || [],
-  secret: 'mock_webhook_secret_not_for_use',
-  status: 'active',
-  created_at: nowIso(),
-}))
+// Bluum's real event names. A name outside this list is refused.
+const EVENT_TYPES = [
+  'investor.status.updated', 'brokerage_account.status.updated',
+  'kyc.verification.approved', 'kyc.verification.rejected', 'kyc.documents.requested', 'kyc.documents.submitted',
+  'transfer.deposit.initiated', 'transfer.deposit.received', 'transfer.deposit.completed', 'transfer.deposit.failed',
+  'transfer.deposit.canceled', 'transfer.deposit.expired',
+  'transfer.withdrawal.initiated', 'transfer.withdrawal.submitted', 'transfer.withdrawal.completed',
+  'transfer.withdrawal.failed', 'transfer.withdrawal.canceled', 'transfer.withdrawal.returned',
+  'order.pending', 'order.filled', 'order.partially_filled', 'order.canceled', 'order.failed', 'order.expired',
+  'subscription.created', 'subscription.withdrawn', 'subscription.partially_allotted', 'subscription.fully_allotted',
+  'subscription.rejected', 'subscription.refunded',
+  'market.halted', 'market.resumed',
+]
+on('GET', /^\/webhooks\/event-types$/, () =>
+  list(EVENT_TYPES.map((name) => ({ id: name, object: 'event_type', name, category: name.split('.')[0], description: name, display_name: name }))),
+)
+on('GET', /^\/webhooks$/, () => list([]))
+on('POST', /^\/webhooks$/, (_m, { body }) => {
+  if (!body?.name || !body?.url) throw badField('name', 'name and url are required.')
+  const names = body.event_type_names
+  if (!Array.isArray(names) || !names.length) throw badField('event_type_names', 'event_type_names must list at least one event.')
+  const bad = names.filter((n) => !EVENT_TYPES.includes(n))
+  if (bad.length) throw badField('event_type_names', `Unknown event types: ${bad.join(', ')}. Wildcards are not supported.`)
+  return {
+    id: id('wh'), object: 'webhook', name: body.name, url: body.url, description: body.description || null,
+    status: 'ACTIVE', secret: 'whsec_mock_not_for_use',
+    event_types: names.map((name) => ({ id: name, name, category: name.split('.')[0], description: name, display_name: name })),
+    updated_at: nowIso(),
+  }
+})
 
 // --- Cash management: switched off, as it is for a new tenant ---
 on('GET', /^\/investors\/(inv_[^/]+)\/cash-management\/eligibility$/, () => {
@@ -1196,11 +1581,11 @@ on('GET', /^\/investors\/(inv_[^/]+)\/cash-management\/eligibility$/, () => {
 })
 
 // ---------------------------------------------------------------------------
-export function mockRequest({ method, path, query, body }) {
+export function mockRequest({ method, path, query, body, formData, idempotencyKey }) {
   for (const r of routes) {
     if (r.method !== method) continue
     const m = path.match(r.pattern)
-    if (m) return r.handler(m, { query, body })
+    if (m) return r.handler(m, { query, body, formData, idempotencyKey })
   }
   throw mockError(
     501,

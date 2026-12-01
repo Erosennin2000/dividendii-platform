@@ -10,7 +10,7 @@ Bluum, things waiting on you, and things deliberately left out.
 | 1 | **A sandbox key.** | Everything real. | The platform runs on sample data. Switching is one setting. |
 | 2 | **How one customer funds another.** Bluum documents no transfer between investors, and no way to pay into someone else's wallet. | Gifting. | A gift is saved and reaches "awaiting funding". Nobody is charged. The delivery code is written and tested; only the funding line is missing. |
 | 3 | **Bond trading switched on.** It is enabled per tenant. | Bonds, if it is off. | Bond screens work on sample data. Against a live key they will fail until Bluum enables it. |
-| 4 | **Whether a customer may apply twice to the same offer.** Bluum's glossary and its offerings page contradict each other. | Nothing: one application is allowed and a second is refused. | Change one line in `server/src/routes/offerings.js` if the answer is yes. |
+| 4 | **Whether a customer may apply twice to the same offer.** Bluum's glossary and its offerings page contradict each other. | Nothing: one application is allowed and a second is refused. | Change the `already` check in `server/src/routes/offerings.js` if the answer is yes. |
 | 5 | **Nairobi trading hours.** Not in the documentation. | The hours shown on Kenyan assets. | The screen says they are not confirmed rather than inventing them. |
 | 6 | **Whether Ghana, South Africa and Egypt exist at Bluum,** and GHS and ZAR wallets. | Those markets. | Only NG, US and KE are switched on. |
 | 7 | **How allotted units become a holding** after an offer closes. | Nothing yet. The subscription webhooks are subscribed to and stored. | Worth confirming before the first real offer. |
@@ -114,3 +114,26 @@ Two other things to know:
   28). The curated baskets (design screen 18) moved to **/collections**.
 - Sample data resets whenever the server restarts, unless `DATABASE_URL` is set.
   Even then, the sample features above are not saved to it yet.
+
+
+## 4. After the sign-off gap check (1 December 2026)
+
+The mock was rebuilt to follow Bluum's documented rules instead of the code's
+own assumptions, and the code was changed to match. Still open:
+
+| What | Status |
+| --- | --- |
+| **Sandbox keys and a Solutions Engineer** | Not yet requested. Until they arrive, nothing has been run against real Bluum. |
+| **Statements and trade confirmations** | Not built. Needs the documents list (purpose `ACCOUNT_STATEMENT,TRADE_CONFIRMATION`) and how a file is downloaded, which the docs do not make clear. The Statements and Contract note screens still show sample data. |
+| **Optional document upload** (`POST /investors/{id}/documents`) | API wrapper exists; no screen. |
+| **Extended-hours disclosure flow** (BLUM-409-008) | Error message exists; no screen that collects the acknowledgement. |
+| **Portfolio orders** | Not changed. Wallet and field rules for `ptf-orders` are unverified in Bluum's docs. |
+| **Hosted or partner-managed KYC** | Default is Bluum's hosted link; the document form appears only if the investor is partner-managed. Decide before launch. |
+| **W-8BEN at launch** | Built into the agreements step for non-US tax residents; confirm with Bluum. |
+| **Webhook payload shape** | Handlers follow the documented names and signature; confirm the exact payload with a real event. |
+| **Sample screens** | Still sample data (notifications beyond real notices, news, goals, etc). Hide or label them before customers see them. |
+
+New settings: `DEV_SHOW_CODE=true` shows the sign-in code in development only
+(never in production). `SESSION_SECRET` must be at least 32 characters in
+production or the server will not start. Register webhooks with
+`node server/scripts/register-webhook.mjs`.

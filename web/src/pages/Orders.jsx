@@ -7,7 +7,7 @@ import { api, formatDateTime, formatMoney, formatQuantity, signed, txTime } from
 import { useLoad, useSession } from '../session.jsx'
 import { Card, Empty, ErrorNote, KV, Loading, PageHead, StatusPill, Tabs } from '../components/ui.jsx'
 
-const OPEN = ['accepted', 'pending', 'partially_filled', 'new']
+const OPEN = ['pending', 'partial', 'pending_cancel']
 const BOND = ['bond', 'bill', 'note']
 
 export const orderSize = (o) =>
@@ -86,7 +86,7 @@ export default function Orders() {
               <p className="small muted" style={{ marginTop: -8, marginBottom: 8 }}>{sel.symbol}</p>
               <KV k="Status" v={<StatusPill status={sel.status} />} />
               <KV k="Amount" v={sel.order_value ? formatMoney(sel.order_value, sel.currency) : '—'} />
-              <KV k="Fee" v={sel.fees?.length ? formatMoney(sel.fees.reduce((s, f) => s + Number(f.amount || 0), 0), sel.currency) : '—'} />
+              <KV k="Fee" v={sel.fee ? formatMoney(sel.fee, sel.currency) : '—'} />
               <div className="wrap mt">
                 {OPEN.includes(sel.status) && <button className="btn btn-danger btn-sm" disabled={busy} onClick={() => act(api.trade.cancel, sel.id)}>Cancel order</button>}
                 {OPEN.includes(sel.status) && isSampleData && <button className="btn btn-quiet btn-sm" disabled={busy} onClick={() => act(api.trade.simulateFill, sel.id)}>Fill it (sandbox)</button>}

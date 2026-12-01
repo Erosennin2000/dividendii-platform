@@ -54,11 +54,14 @@ export default function OfferDetail() {
           <Card title="The offer">
             <div className="grid g2">
               <Row label="Status" value={<StatusPill status={o.status} />} />
-              <Row label="Price per unit" value={formatMoney(o.price_per_unit, o.currency)} />
-              <Row label="Smallest application" value={`${formatQuantity(o.min_units)} units`} />
-              <Row label="Units must be a multiple of" value={formatQuantity(o.unit_increment)} />
-              <Row label="Opens" value={formatDate(o.opens_at)} />
-              <Row label="Closes" value={formatDate(o.closes_at)} />
+              <Row label="Price per unit" value={formatMoney(o.offer_price, o.currency)} />
+              <Row label="Smallest application" value={`${formatQuantity(o.min_subscription_units)} units`} />
+              <Row label="Units must be a multiple of" value={formatQuantity(o.batch_size)} />
+              {o.max_units_per_investor && <Row label="Most you can apply for" value={`${formatQuantity(o.max_units_per_investor)} units`} />}
+              <Row label="Opens" value={formatDate(o.window_opens_at)} />
+              <Row label="Closes" value={formatDate(o.window_closes_at)} />
+              {o.extended_closes_at && <Row label="Late applications until" value={formatDate(o.extended_closes_at)} />}
+              <Row label="Withdraw an application" value={o.withdrawal_allowed ? 'Allowed while the offer is open' : 'Not allowed'} />
               {o.coupon_rate && <Row label="Coupon" value={`${o.coupon_rate}% a year`} />}
               {o.tenor && <Row label="Term" value={o.tenor} />}
             </div>
@@ -80,11 +83,11 @@ export default function OfferDetail() {
             <Card title="Your application">
               <div className="row">
                 <span>
-                  {formatQuantity(existing.units)} units · {formatMoney(existing.amount, existing.currency)} held
+                  {formatQuantity(existing.quantity)} units · {formatMoney(existing.wallet_hold_amount, existing.funding_currency || existing.currency)} held{Number(existing.allotted_units) > 0 ? ` · ${formatQuantity(existing.allotted_units)} allotted` : ''}
                 </span>
                 <StatusPill status={existing.status} />
               </div>
-              {existing.status === 'APPLIED' && (
+              {existing.status === 'APPLIED' && canApply && existing.withdrawal_allowed && o.withdrawal_allowed && (
                 <WithdrawApplication id={existing.id} onDone={() => (mine.reload(), offer.reload())} />
               )}
             </Card>
@@ -108,7 +111,7 @@ export default function OfferDetail() {
               {existing
                 ? 'You have already applied. Withdraw that application if you want to change it.'
                 : o.status === 'ANNOUNCED'
-                  ? `This offer opens on ${formatDate(o.opens_at)}.`
+                  ? `This offer opens on ${formatDate(o.window_opens_at)}.`
                   : 'This offer is closed for applications.'}
             </Notice>
           </Card>
@@ -126,7 +129,8 @@ const Row = ({ label, value }) => (
 )
 
 function ApplyForm({ offer, canTrade, onDone }) {
-  const [units, setUnits] = useState(String(offer.min_units || ''))
+  const [units, setUnits] = useState(String(offer.min_subscription_units || ''))
+  const [read, setRead] = useState(false)
   const [quote, setQuote] = useState(null)
   const [quoteError, setQuoteError] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -151,7 +155,7 @@ function ApplyForm({ offer, canTrade, onDone }) {
     setBusy(true)
     setError(null)
     try {
-      const res = await api.offerings.apply(offer.id, units, newKey())
+      const res = await api.offerings.apply(offer.id, units, newKey(), read)
       setDone(res.data)
       onDone()
     } catch (err) {
@@ -166,7 +170,7 @@ function ApplyForm({ offer, canTrade, onDone }) {
       <Card title="Application received">
         <div className="stack">
           <Notice kind="good" title="You have applied">
-            {formatQuantity(done.units)} units, {formatMoney(done.amount, done.currency)} held in your wallet.
+            {formatQuantity(done.quantity)} units, {formatMoney(done.wallet_hold_amount, done.funding_currency || done.currency)} held in your wallet.
           </Notice>
           <p className="small muted">
             Nothing has been spent. When the offer closes you will be told how many units you were given, and anything
@@ -193,12 +197,12 @@ function ApplyForm({ offer, canTrade, onDone }) {
       <form onSubmit={submit}>
         <Field
           label="How many units"
-          hint={`At least ${formatQuantity(offer.min_units)}, in multiples of ${formatQuantity(offer.unit_increment)}.`}
+          hint={`At least ${formatQuantity(offer.min_subscription_units)}, in multiples of ${formatQuantity(offer.batch_size)}.${offer.max_units_per_investor ? ` Up to ${formatQuantity(offer.max_units_per_investor)}.` : ''}`}
         >
           <input
             type="number"
-            min={offer.min_units}
-            step={offer.unit_increment}
+            min={offer.min_subscription_units}
+            step={offer.batch_size}
             value={units}
             onChange={(e) => setUnits(e.target.value)}
             required
@@ -209,7 +213,7 @@ function ApplyForm({ offer, canTrade, onDone }) {
           <div style={{ margin: '16px 0' }}>
             <div className="kv">
               <span className="muted">{formatQuantity(quote.units)} units</span>
-              <span className="num">{formatMoney(quote.price_per_unit, quote.currency)} each</span>
+              <span className="num">{formatMoney(quote.offer_price, quote.currency)} each</span>
             </div>
             <div className="kv total">
               <span>Held from your wallet</span>
@@ -232,9 +236,14 @@ function ApplyForm({ offer, canTrade, onDone }) {
           </div>
         )}
 
+        <label className="check" style={{ display: 'flex', gap: 8, margin: '12px 0' }}>
+          <input type="checkbox" checked={read} onChange={(e) => setRead(e.target.checked)} />
+          <span className="small">I have read the offer document and understand the risks.</span>
+        </label>
+
         <ErrorNote error={error} />
 
-        <button className="btn btn-primary btn-block" disabled={busy || !canTrade || !quote?.enough_cash}>
+        <button className="btn btn-primary btn-block" disabled={busy || !canTrade || !quote?.enough_cash || !read}>
           {busy ? 'Applying…' : 'Apply for these units'}
         </button>
 

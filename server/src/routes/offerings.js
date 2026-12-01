@@ -17,6 +17,23 @@ const router = Router()
 
 const APPLYABLE = ['OPEN']
 
+const withinWindow = (o, now = Date.now()) => {
+  const opens = o.window_opens_at ? Date.parse(o.window_opens_at) : -Infinity
+  const closes = o.window_closes_at ? Date.parse(o.window_closes_at) : Infinity
+  return now >= opens && now <= closes
+}
+
+// Bluum's own limits, checked first so the customer gets a plain sentence.
+function checkUnits(offering, units) {
+  if (!Number.isInteger(units)) throw badRequest('Units must be a whole number.')
+  const min = Number(offering.min_subscription_units || 0)
+  const step = Number(offering.batch_size || 1)
+  const max = Number(offering.max_units_per_investor || 0)
+  if (min && units < min) throw badRequest(`The smallest application is ${min} units.`)
+  if (step && units % step !== 0) throw badRequest(`Units must be a multiple of ${step}.`)
+  if (max && units > max) throw badRequest(`The most you can apply for is ${max} units.`)
+}
+
 router.get(
   '/',
   route(async (req, res) => {
@@ -41,7 +58,7 @@ router.get(
   route(async (req, res) => {
     const offering = await offerings.get(req.params.id)
     ok(res, offering, {
-      can_apply: APPLYABLE.includes(offering.status),
+      can_apply: APPLYABLE.includes(offering.status) && withinWindow(offering),
       // Our own eligibility note. Bluum does not refuse on this.
       eligible_countries: offering.eligible_countries || null,
     })
@@ -59,12 +76,9 @@ router.post(
     const units = Number(req.body?.units)
     if (!(units > 0)) throw badRequest('Enter how many units you want.')
 
-    const min = Number(offering.min_units || 0)
-    const step = Number(offering.unit_increment || 1)
-    if (min && units < min) throw badRequest(`The smallest application is ${min} units.`)
-    if (step && units % step !== 0) throw badRequest(`Units must be a multiple of ${step}.`)
+    checkUnits(offering, units)
 
-    const amount = units * Number(offering.price_per_unit)
+    const amount = units * Number(offering.offer_price)
     const wallet = ((await wallets.list(req.user.investor_id)).data || []).find(
       (w) => w.currency === offering.currency,
     )
@@ -73,7 +87,7 @@ router.post(
     ok(res, {
       offering_id: offering.id,
       units: String(units),
-      price_per_unit: offering.price_per_unit,
+      offer_price: offering.offer_price,
       amount: amount.toFixed(2),
       currency: offering.currency,
       wallet_available: available.toFixed(2),
@@ -90,7 +104,7 @@ router.post(
   idempotent('offerings.apply'),
   route(async (req, res) => {
     const offering = await offerings.get(req.params.id)
-    if (!APPLYABLE.includes(offering.status)) {
+    if (!APPLYABLE.includes(offering.status) || !withinWindow(offering)) {
       throw conflict(
         offering.status === 'ANNOUNCED'
           ? 'This offer has not opened yet.'
@@ -100,12 +114,13 @@ router.post(
 
     const units = Number(req.body?.units)
     if (!(units > 0)) throw badRequest('Enter how many units you want.')
-    const min = Number(offering.min_units || 0)
-    const step = Number(offering.unit_increment || 1)
-    if (min && units < min) throw badRequest(`The smallest application is ${min} units.`)
-    if (step && units % step !== 0) throw badRequest(`Units must be a multiple of ${step}.`)
+    checkUnits(offering, units)
+    if (req.body?.prospectus_acknowledged !== true) {
+      throw badRequest('Please confirm you have read the offer document before applying.')
+    }
 
-    // Our own eligibility check, because the API does not make one.
+    // eligible_countries is information, not a rule Bluum enforces, so the
+    // check is ours.
     const eligible = offering.eligible_countries
     if (Array.isArray(eligible) && eligible.length && req.user.country) {
       if (!eligible.map((c) => c.toLowerCase()).includes(String(req.user.country).toLowerCase())) {
@@ -113,18 +128,38 @@ router.post(
       }
     }
 
-    // Bluum's own docs disagree on whether a second application to the same
-    // offering is allowed, so until they answer, one is the limit.
-    const existing = (await offerings.subscriptions(req.user.investor_id)).data || []
-    const already = existing.find((s) => s.offering_id === offering.id && ['APPLIED', 'PARTIALLY_ALLOTTED', 'FULLY_ALLOTTED'].includes(s.status))
-    if (already && !req.body?.allow_multiple) {
+    // One application per offer from here; Bluum's own limit is the total
+    // max_units_per_investor, checked on their side as BLUM-422-004.
+    const existing = (await offerings.subscriptions(req.user.investor_id, { offering_id: offering.id })).data || []
+    const already = existing.find((s) => ['APPLIED', 'PARTIALLY_ALLOTTED', 'FULLY_ALLOTTED'].includes(s.status))
+    if (already) {
       throw conflict('You have already applied for this offer. Withdraw that application first to change it.')
     }
 
-    const subscription = await offerings.apply(req.user.investor_id, {
+    const body = {
       offering_id: offering.id,
-      units: String(units),
-    })
+      quantity: String(units),
+      prospectus_acknowledged: true,
+    }
+    if (req.body?.funding_currency) body.funding_currency = req.body.funding_currency
+
+    let subscription
+    try {
+      subscription = await offerings.apply(req.user.investor_id, body)
+    } catch (e) {
+      // The request may have reached Bluum even though the answer never came
+      // back. There is no idempotency key on this endpoint, so never send it
+      // again by hand: look first.
+      if (!e.outcomeUnknown) throw e
+      const check = (await offerings.subscriptions(req.user.investor_id, { offering_id: offering.id })).data || []
+      const found = check.find((s) => s.status === 'APPLIED' && String(s.quantity) === String(units))
+      if (!found) {
+        throw conflict(
+          'We could not confirm whether your application went through. Please check My applications before trying again.',
+        )
+      }
+      subscription = found
+    }
     logAction(req, 'offering.applied', `${subscription.id} ${offering.id} ${units} units`)
     ok(res, subscription)
   }),

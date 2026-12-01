@@ -17,7 +17,7 @@ import { assets, investors, wallets, positions } from '../bluum/api.js'
 import { route, badRequest, notFound } from '../errors.js'
 import { requireUser, requireInvestor, ok } from '../middleware.js'
 import { config } from '../config.js'
-import { users } from '../db/index.js'
+import { users, notices } from '../db/index.js'
 import { sampleWalk } from '../bluum/mock.js'
 
 const router = Router()
@@ -379,15 +379,21 @@ router.put('/holdings/:symbol/dividend', requireInvestor, (req, res) => {
 // ---------------------------------------------------------------------------
 // Notifications, news, calendar
 // ---------------------------------------------------------------------------
-router.get('/notifications', requireUser, (req, res) => {
+router.get('/notifications', requireUser, async (req, res) => {
   const m = mine(req)
-  sample(res, NOTIFICATIONS.map((n) => ({ ...n, at: hoursAgo(n.at), read: m.notificationsRead.has(n.id) })), {
-    unread: NOTIFICATIONS.filter((n) => !m.notificationsRead.has(n.id)).length,
+  // Real notices (from Bluum's webhooks) come first; the sample ones follow.
+  const real = (await notices.list(req.user.id)).map((n) => ({
+    id: n.id, kind: n.kind, title: n.title, body: n.body, status: '', at: new Date(n.created_at).toISOString(), read: n.read, to: n.link, real: true,
+  }))
+  const samples = NOTIFICATIONS.map((n) => ({ ...n, at: hoursAgo(n.at), read: m.notificationsRead.has(n.id) }))
+  sample(res, [...real, ...samples], {
+    unread: real.filter((n) => !n.read).length + NOTIFICATIONS.filter((n) => !m.notificationsRead.has(n.id)).length,
   })
 })
-router.post('/notifications/read', requireUser, (req, res) => {
+router.post('/notifications/read', requireUser, async (req, res) => {
   const m = mine(req)
   for (const n of NOTIFICATIONS) m.notificationsRead.add(n.id)
+  await notices.markAllRead(req.user.id)
   sample(res, { unread: 0 })
 })
 router.get('/attention', requireUser, (_req, res) =>

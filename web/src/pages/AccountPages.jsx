@@ -32,7 +32,7 @@ export function AccountSummary() {
   const { user, account, stage, health, isSampleData, refresh } = useSession()
   const profile = useLoad(() => api.extras.profile())
   const wallets = useLoad(() => api.money.wallets())
-  const webhooks = useLoad(() => api.webhooks.recent())
+  const webhooks = useLoad(() => (user?.is_staff ? api.webhooks.recent() : Promise.resolve({ data: [] })))
   const p = profile.data
 
   return (
@@ -62,7 +62,7 @@ export function AccountSummary() {
               <KV k="Database" v={health?.database} />
               <KV k="Email" v={health?.mail_mode} />
               <KV k="Webhook secret set" v={health?.webhook_secret_set ? 'Yes' : 'No'} />
-              <KV k="Webhooks received" v={webhooks.data ? String(webhooks.data.length) : '—'} />
+              {user?.is_staff && <KV k="Webhooks received" v={webhooks.data ? String(webhooks.data.length) : '—'} />}
               {(health?.warnings || []).map((w) => <p className="xs muted mt-sm" key={w}>{w}</p>)}
             </Card>
           )}
@@ -165,7 +165,7 @@ export function Fees() {
           {est && (
             <div className="mt">
               <KV k="Amount" v={formatMoney(est.order_value, est.currency)} />
-              <KV k="Fee" v={formatMoney(est.total_fees, est.currency)} />
+              <KV k="Fee" v={formatMoney(est.fee, est.currency)} />
               <div className="kv total"><span>Total</span><span className="num">{formatMoney(est.estimated_total, est.currency)}</span></div>
               <p className="xs muted mt-sm">Worked out by Bluum for a Nigerian share (MTNN).</p>
             </div>

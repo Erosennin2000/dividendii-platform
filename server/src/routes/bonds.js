@@ -77,6 +77,8 @@ function decorate(asset) {
 
 // Works out the cash a bond order needs, from the face value and the clean
 // price, and then asks Bluum for the authoritative estimate.
+const SUPPORTED_WALLETS = ['USD', 'NGN', 'GBP', 'EUR', 'KES', 'GHS']
+
 function validateBondOrder(asset, body) {
   const { side, quantity, limit_price } = body || {}
   if (!['buy', 'sell'].includes(side)) throw badRequest('Choose buy or sell.')
@@ -98,6 +100,7 @@ function validateBondOrder(asset, body) {
     side,
     type: 'limit', // Bluum refuses anything else
     time_in_force: 'day', // Bluum refuses anything else
+    funding_currency: SUPPORTED_WALLETS.includes(asset.currency) ? asset.currency : 'USD',
     quantity: String(face),
     limit_price: String(limit_price),
     settlement_date: body?.settlement_date || undefined,

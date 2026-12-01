@@ -103,11 +103,36 @@ with sync_playwright() as p:
     print("\nOpen the account")
     page.wait_for_selector('h1:has-text("Open your account")', timeout=10000)
     shot(page, "03-onboarding-details")
+    # Step 1 of 6: about you
     page.fill('input[autocomplete="given-name"]', "Walk")
     page.fill('input[autocomplete="family-name"]', "Through")
     page.fill('input[type="date"]', "1990-01-01")
+    page.fill('input[type="tel"]', "+2348030000000")
     page.click('button:has-text("Continue")')
 
+    # Step 2: address
+    page.wait_for_selector('h2:has-text("Where you live")', timeout=10000)
+    shot(page, "03b-onboarding-address")
+    page.fill('input[autocomplete="address-line1"]', "12 Marina Road")
+    page.fill('input[autocomplete="address-level2"]', "Lagos")
+    page.click('button:has-text("Continue")')
+
+    # Step 3: finances
+    page.wait_for_selector('h2:has-text("Your finances")', timeout=10000)
+    shot(page, "03c-onboarding-finances")
+    page.fill('input[autocomplete="off"]', "12345678901")
+    page.select_option('select >> nth=1', index=2)
+    page.select_option('select >> nth=2', index=2)
+    page.click('button:has-text("Continue")')
+
+    # Step 4: affiliations, all answered No
+    page.wait_for_selector('h2:has-text("A few questions we have to ask")', timeout=10000)
+    shot(page, "03d-onboarding-affiliations")
+    for fs in page.query_selector_all("fieldset"):
+        fs.query_selector_all('input[type="radio"]')[1].check()
+    page.click('button:has-text("Continue")')
+
+    # Step 5: agreements
     page.wait_for_selector(".disclosure-text", timeout=10000)
     shot(page, "04-disclosures")
     boxes = page.query_selector_all('.check input[type="checkbox"]')
@@ -115,30 +140,31 @@ with sync_playwright() as p:
         note("no disclosures to accept on the agreements step")
     for box in boxes:
         box.check()
-    page.click('button:has-text("I agree, continue")')
+    page.click('button:has-text("open my account")')
 
-    page.wait_for_selector('h2:has-text("Prove your identity")', timeout=10000)
+    # Step 6: the identity check link (Bluum-managed checks)
+    page.wait_for_selector('h2:has-text("Where your account stands")', timeout=10000)
+    page.wait_for_selector('a:has-text("Check my identity")', timeout=10000)
     shot(page, "05-identity")
 
-    # A document has to be a real file, so one is written here.
-    sample = SHOTS / "sample-id.png"
-    if not sample.exists():
-        page.screenshot(path=str(sample))
-    page.set_input_files('input[type="file"] >> nth=0', str(sample))
-    page.click('button:has-text("Send for checking")')
-    page.wait_for_selector('h2:has-text("Where your account stands")', timeout=10000)
-    shot(page, "06-status")
+    # Every account state has its own screen.
+    for outcome, words in [("documents_requested", "Something else is needed"), ("rejected", "We could not open this account")]:
+        page.request.post(f"{API}/api/dev/kyc-outcome", data={"outcome": outcome})
+        page.click('button:has-text("Check again")')
+        page.wait_for_selector(f'text="{words}"', timeout=10000)
+        shot(page, f"06-status-{outcome}")
 
     # Approve and fund, as the sandbox shortcuts do.
     page.request.post(f"{API}/api/dev/approve-me")
     page.request.post(
         f"{API}/api/money/deposits",
-        data={"amount": "1000000", "currency": "NGN", "method": "card"},
+        data={"amount": "1000000", "currency": "NGN", "method": "manual_bank_transfer"},
     )
     page.request.post(
         f"{API}/api/money/deposits",
         data={"amount": "20000", "currency": "USD", "method": "card"},
     )
+    page.request.post(f"{API}/api/dev/fund-me")
 
     print("\nEvery screen")
     routes = [

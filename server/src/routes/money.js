@@ -14,7 +14,20 @@ import { MARKETS } from '../config.js'
 const router = Router()
 
 const CURRENCIES = ['USD', 'NGN', 'KES']
-const METHODS = ['ach', 'manual_bank_transfer', 'wire', 'international_wire', 'card']
+
+// Which payment methods make sense in which wallet. ACH and card are US-dollar
+// rails; naira and shilling wallets are funded by bank transfer. The same
+// table sits in the screens, so a customer is only offered what will work.
+export const DEPOSIT_METHODS = {
+  USD: ['ach', 'card', 'wire', 'international_wire'],
+  NGN: ['manual_bank_transfer'],
+  KES: ['manual_bank_transfer'],
+}
+export const WITHDRAWAL_METHODS = {
+  USD: ['ach', 'wire', 'international_wire'],
+  NGN: ['manual_bank_transfer'],
+  KES: ['manual_bank_transfer'],
+}
 
 router.get(
   '/wallets',
@@ -27,6 +40,8 @@ router.get(
       currencies: items.map((w) => ({
         currency: w.currency,
         market: Object.values(MARKETS).find((m) => m.currency === w.currency)?.name || null,
+        deposit_methods: DEPOSIT_METHODS[w.currency] || [],
+        withdrawal_methods: WITHDRAWAL_METHODS[w.currency] || [],
       })),
     })
   }),
@@ -64,9 +79,41 @@ router.post(
   route(async (req, res) => {
     const { currency } = req.body || {}
     if (currency && !CURRENCIES.includes(currency)) throw badRequest('That currency is not supported.')
-    const created = await fundingSources.connect(req.user.investor_id, req.body || {})
+    const b = req.body || {}
+    // Only the fields Bluum documents, so nothing stray is passed through.
+    const type = b.type === 'plaid' ? 'plaid' : 'manual'
+    const payload =
+      type === 'plaid'
+        ? { type, public_token: b.public_token }
+        : {
+            type,
+            bank_name: b.bank_name,
+            account_holder_name: b.account_holder_name,
+            account_number: b.account_number,
+            bank_account_type: b.bank_account_type || undefined,
+            routing_number: b.routing_number || undefined,
+            swift_code: b.swift_code || undefined,
+            iban: b.iban || undefined,
+            bank_code: b.bank_code || undefined,
+            country: b.country || undefined,
+            currency: b.currency || undefined,
+          }
+    if (type === 'manual' && (!payload.bank_name || !payload.account_holder_name || !payload.account_number)) {
+      throw badRequest('Enter the bank, the name on the account and the account number.')
+    }
+    const created = await fundingSources.connect(req.user.investor_id, payload)
     logAction(req, 'funding_source.connected', created.id)
     ok(res, created)
+  }),
+)
+
+router.patch(
+  '/funding-sources/:id',
+  requireInvestor,
+  route(async (req, res) => {
+    const updated = await fundingSources.update(req.user.investor_id, req.params.id, req.body || {})
+    logAction(req, 'funding_source.updated', req.params.id)
+    ok(res, updated)
   }),
 )
 
@@ -94,10 +141,10 @@ router.post(
   requireInvestor,
   idempotent('deposits.create'),
   route(async (req, res) => {
-    const { amount, currency, method, funding_source_id } = req.body || {}
+    const { amount, currency, method, funding_source_id, description } = req.body || {}
     if (!(Number(amount) > 0)) throw badRequest('Enter how much you want to add.')
     if (!CURRENCIES.includes(currency)) throw badRequest('Choose a currency.')
-    if (!METHODS.includes(method)) throw badRequest('Choose how you want to pay.')
+    if (!(DEPOSIT_METHODS[currency] || []).includes(method)) throw badRequest('That way of paying is not available for this wallet.')
     if (method === 'ach' && !funding_source_id) throw badRequest('Choose the bank account to debit.')
 
     const deposit = await deposits.create(
@@ -106,7 +153,8 @@ router.post(
         amount: String(amount),
         currency,
         method,
-        funding_source_id: funding_source_id || undefined,
+        funding_source_id: method === 'ach' ? funding_source_id : undefined,
+        description: description || 'Deposit to Dividendii Investments',
       },
       // One key per attempt. Reusing it is only right when retrying the same
       // attempt, which the guard above handles.
@@ -160,10 +208,11 @@ router.post(
   '/withdrawals/quote',
   requireInvestor,
   route(async (req, res) => {
-    const { amount, currency } = req.body || {}
+    const { amount, currency, method } = req.body || {}
     if (!(Number(amount) > 0)) throw badRequest('Enter how much you want to withdraw.')
     if (!CURRENCIES.includes(currency)) throw badRequest('Choose a currency.')
-    ok(res, await withdrawals.quote(req.user.investor_id, req.body))
+    if (!(WITHDRAWAL_METHODS[currency] || []).includes(method)) throw badRequest('Choose how the money should be sent.')
+    ok(res, await withdrawals.quote(req.user.investor_id, { amount: String(amount), currency, method }))
   }),
 )
 
@@ -172,18 +221,35 @@ router.post(
   requireInvestor,
   idempotent('withdrawals.create'),
   route(async (req, res) => {
-    const { amount, currency, funding_source_id } = req.body || {}
+    const { amount, currency, funding_source_id, method } = req.body || {}
     if (!(Number(amount) > 0)) throw badRequest('Enter how much you want to withdraw.')
     if (!CURRENCIES.includes(currency)) throw badRequest('Choose a currency.')
+    if (!(WITHDRAWAL_METHODS[currency] || []).includes(method)) throw badRequest('Choose how the money should be sent.')
     if (!funding_source_id) throw badRequest('Choose where the money should go.')
 
     const wd = await withdrawals.create(
       req.user.investor_id,
-      { amount: String(amount), currency, funding_source_id },
+      { amount: String(amount), currency, method, funding_source_id },
       req.idempotencyKey || newIdempotencyKey(),
     )
     logAction(req, 'withdrawal.created', `${wd.id} ${currency} ${amount}`)
     ok(res, wd)
+  }),
+)
+
+router.get(
+  '/withdrawals/:id',
+  requireInvestor,
+  route(async (req, res) => ok(res, await withdrawals.get(req.user.investor_id, req.params.id))),
+)
+
+router.post(
+  '/withdrawals/:id/cancel',
+  requireInvestor,
+  route(async (req, res) => {
+    const result = await withdrawals.cancel(req.user.investor_id, req.params.id)
+    logAction(req, 'withdrawal.cancelled', req.params.id)
+    ok(res, result)
   }),
 )
 

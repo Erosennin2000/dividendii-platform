@@ -52,8 +52,9 @@ router.post(
       sent: true,
       email,
       expires_in_seconds: CODE_TTL_MS / 1000,
-      // Only in console mode, so a developer can sign in without a mailbox.
-      dev_code: delivery.mode === 'console' ? code : undefined,
+      // Never in production. Only when a developer opts in with DEV_SHOW_CODE=true
+      // and mail is in console mode, so tests can sign in without a mailbox.
+      dev_code: config.devShowCode && delivery.mode === 'console' ? code : undefined,
     })
   }),
 )
