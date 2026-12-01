@@ -19,7 +19,7 @@ if (!config.db.url) {
 const { default: pg } = await import('pg')
 const client = new pg.Client({
   connectionString: config.db.url,
-  ssl: /sslmode=require/.test(config.db.url) ? { rejectUnauthorized: false } : undefined,
+  ssl: /localhost|127\.0\.0\.1/.test(config.db.url) ? undefined : { rejectUnauthorized: false },
 })
 
 const sql = await readFile(join(here, 'schema.sql'), 'utf8')

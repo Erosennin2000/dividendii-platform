@@ -23,10 +23,15 @@ async function initPostgres() {
   const { default: pg } = await import('pg')
   pool = new pg.Pool({
     connectionString: config.db.url,
-    ssl: /sslmode=require/.test(config.db.url) ? { rejectUnauthorized: false } : undefined,
-    max: 10,
+    // Hosted Postgres (Supabase, Neon, Vercel) needs an encrypted connection.
+    ssl: /localhost|127\.0\.0\.1/.test(config.db.url) ? undefined : { rejectUnauthorized: false },
+    max: 5,
   })
   await pool.query('SELECT 1')
+  // Create the tables on first start. Safe to repeat: every statement in
+  // schema.sql is IF NOT EXISTS, so a restart changes nothing.
+  const { default: sql } = await import('./schema.js')
+  await pool.query(sql)
 }
 
 const q = async (text, params = []) => (await pool.query(text, params)).rows
