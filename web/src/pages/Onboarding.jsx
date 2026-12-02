@@ -124,9 +124,22 @@ export default function Onboarding() {
   useEffect(() => {
     if (step !== 4) return
     setDisclosures(null)
-    const load = user?.has_investor ? api.account.outstanding(undefined, route) : api.account.disclosures({ route, requires_acknowledgement: 'true' })
+    const load = user?.has_investor ? api.account.outstanding(undefined, route) : api.account.disclosures({ route })
     load
-      .then((r) => setDisclosures(r.data.filter((d) => d.requires_acknowledgement && ACCOUNT_OPENING_STEPS.includes(d.step))))
+      .then((r) => {
+        const shown = r.data.filter((d) => d.requires_acknowledgement && ACCOUNT_OPENING_STEPS.includes(d.step))
+        // Bluum requires the margin disclosure to be acknowledged on every
+        // account, even cash-only ones, but lists the document itself under a
+        // later step with no tick box. Show it here, with a tick box, and send
+        // it as margin_disclosure_acknowledged when the account is created.
+        if (!user?.has_investor && !shown.some((d) => d.agreement_key === 'margin_disclosure_acknowledged')) {
+          const margin = r.data.find((d) => d.id === 'alpaca_library_margin_disclosure_statement')
+          if (margin) {
+            shown.push({ ...margin, requires_acknowledgement: true, agreement_key: 'margin_disclosure_acknowledged' })
+          }
+        }
+        setDisclosures(shown)
+      })
       .catch(setError)
   }, [step, route, user?.has_investor])
 
