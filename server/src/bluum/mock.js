@@ -642,6 +642,7 @@ const on = (method, pattern, handler) => routes.push({ method, pattern, handler 
 // --- OAuth ---
 on('POST', /^\/oauth\/token$/, (_m, { body }) => {
   const investorId = body?.subject_token
+  if (String(investorId).startsWith('inv_')) adoptInvestor(investorId)
   if (!state.investors.has(investorId)) throw mockError(404, 'BLUM-404-001', 'No such investor.')
   return {
     access_token: `mock_tok_${randomUUID().replace(/-/g, '')}`,
@@ -1581,7 +1582,42 @@ on('GET', /^\/investors\/(inv_[^/]+)\/cash-management\/eligibility$/, () => {
 })
 
 // ---------------------------------------------------------------------------
+// The sample Bluum keeps its accounts in memory. On a host that restarts or
+// runs several copies (Vercel), or after switching from live to mock, our
+// database can remember an investor id the sample service has never heard of.
+// Rather than answer "no such account", it takes the id on as an approved
+// sample account with empty wallets, so the screens keep working.
+function adoptInvestor(investorId) {
+  if (state.investors.has(investorId)) return
+  state.investors.set(investorId, {
+    id: investorId,
+    object: 'investor',
+    created: Math.floor(Date.now() / 1000),
+    livemode: false,
+    metadata: {},
+    status: 'active',
+    account_type: 'trading',
+    management_type: 'self_directed',
+    first_name: 'Sample',
+    last_name: 'Investor',
+    email: null,
+    currency: 'USD',
+    balance: '0.00',
+    cip_submitted: true,
+    partner_managed_kyc: false,
+    country_of_tax_residence: 'NG',
+    compliance_checks: [
+      { workflow_id: id('cw'), check_type: 'identity_verification', status: 'completed', provider: 'identity', external_id: null, verification_url: null, verification_token: null },
+      { workflow_id: id('cw'), check_type: 'screening', status: 'completed', provider: 'screening', external_id: null, verification_url: null, verification_token: null },
+    ],
+  })
+  createWallets(investorId)
+  if (!state.acceptances.has(investorId)) state.acceptances.set(investorId, [])
+}
+
 export function mockRequest({ method, path, query, body, formData, idempotencyKey }) {
+  const known = path.match(/^\/investors\/(inv_[^/]+)/)
+  if (known) adoptInvestor(known[1])
   for (const r of routes) {
     if (r.method !== method) continue
     const m = path.match(r.pattern)
