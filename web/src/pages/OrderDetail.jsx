@@ -44,7 +44,7 @@ export default function OrderDetail() {
   const steps = [
     { name: 'Placed', done: true, note: when },
     { name: 'Accepted by the exchange', done: !cancelled || filled, note: when },
-    { name: 'Filling', done: filled || total > 0, now: open, note: open ? 'Waiting for the market' : '' },
+    { name: 'Filling', done: filled || total > 0, now: open, note: open ? (o.queued ? 'The market is closed. Waiting for it to open.' : 'Waiting for your price') : '' },
     { name: cancelled ? 'Cancelled' : expired ? 'Expired' : cancelling ? 'Cancelling' : 'Filled', done: filled || cancelled || expired, now: cancelling, note: filled ? (o.filled_at ? formatDateTime(o.filled_at) : '') : expired ? 'It was not filled before it ended, and your money is back.' : cancelling ? 'We are cancelling it with the exchange. We email you when it is done.' : cancelled ? '' : 'We email you' },
   ]
 
@@ -52,7 +52,7 @@ export default function OrderDetail() {
     <div className="stack">
       <PageHead title={`Order ${o.id.slice(0, 12)}`} sub={`${o.side === 'buy' ? 'Buy' : 'Sell'} ${o.symbol} · placed ${when}`} back={{ to: '/orders', label: 'Orders' }}>
         {open && !cancelling && <button className="btn btn-danger" disabled={busy} onClick={() => act(api.trade.cancel)}>Cancel order</button>}
-        {open && isSampleData && <button className="btn btn-quiet" disabled={busy} onClick={() => act(api.trade.simulateFill)}>Fill it (sandbox)</button>}
+        {open && !cancelling && isSampleData && <button className="btn btn-quiet" disabled={busy} onClick={() => act(api.trade.simulateFill)}>Fill it (sandbox)</button>}
         {filled && <Link className="btn btn-outline" to={`/contract-note/${o.id}`}>Contract note</Link>}
       </PageHead>
       <ErrorNote error={err} />

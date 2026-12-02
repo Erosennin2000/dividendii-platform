@@ -45,7 +45,7 @@ const ToAsset = () => {
 }
 
 export default function App() {
-  const { user, loading, stage } = useSession()
+  const { user, loading, stage, canTrade } = useSession()
   const location = useLocation()
 
   if (loading) {
@@ -79,7 +79,7 @@ export default function App() {
             <Routes>
               <Route path="/" element={<Dashboard />} />
               <Route path="/signin" element={<Navigate to="/" replace />} />
-              <Route path="/open-account" element={<Onboarding />} />
+              <Route path="/open-account" element={canTrade ? <Navigate to="/" replace /> : <Onboarding />} />
               <Route path="/open-account/status" element={<Onboarding />} />
               <Route path="/search" element={<Search />} />
               <Route path="/notifications" element={<Notifications />} />
@@ -91,7 +91,7 @@ export default function App() {
               <Route path="/funds/:symbol" element={<Fund />} />
               <Route path="/assets/:symbol" element={<ToAsset />} />
 
-              <Route path="/order/:symbol" element={<OrderSheet />} />
+              <Route path="/order/:symbol" element={<OrderSheet key={location.search + location.pathname} />} />
               <Route path="/orders" element={<Orders />} />
               <Route path="/orders/:id" element={<OrderDetail />} />
               <Route path="/contract-note/:id" element={<ContractNote />} />

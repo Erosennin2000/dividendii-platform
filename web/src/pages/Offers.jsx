@@ -110,6 +110,7 @@ function OfferGroup({ title, offers, empty }) {
               <div className="wrap" style={{ marginTop: 12 }}>
                 {o.coupon_rate && <Pill kind="info">{o.coupon_rate}% coupon</Pill>}
                 {o.tenor && <Pill kind="quiet">{o.tenor}</Pill>}
+                {o.window_opens_at && <Pill kind="quiet">Opens {formatDate(o.window_opens_at)}</Pill>}
                 {o.window_closes_at && <Pill kind="quiet">Closes {formatDate(o.window_closes_at)}</Pill>}
               </div>
             </Link>

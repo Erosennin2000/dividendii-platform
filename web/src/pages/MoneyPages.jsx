@@ -3,7 +3,7 @@
 
 import { useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { api, formatDateTime, formatMoney, signed, txTime } from '../api.js'
+import { api, formatDateTime, formatMoney, newKey, signed, txLabel, txTime } from '../api.js'
 import { useLoad, useSession } from '../session.jsx'
 import { AddMoney, BankAccounts, Withdraw } from './Money.jsx'
 import { Card, Empty, ErrorNote, Field, KV, Loading, Notice, PageHead, Pill, SampleNote, Segmented, StatusPill, Tabs } from '../components/ui.jsx'
@@ -17,16 +17,7 @@ const kindOf = (t) => {
   if (/buy|sell|ptf|order|offering|trade/.test(type)) return 'trades'
   return Number(t.amount) >= 0 ? 'in' : 'out'
 }
-const labelOf = (t) => {
-  const type = String(t.type || '')
-  if (type === 'deposit') return 'Money added'
-  if (type === 'withdrawal') return 'Withdrawal'
-  if (type === 'buy') return `Bought ${t.symbol || ''}`.trim()
-  if (type === 'sell') return `Sold ${t.symbol || ''}`.trim()
-  if (type === 'offering_application') return 'Held for offer'
-  if (type === 'ptf_buy') return 'Bought a portfolio'
-  return t.description || type.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase())
-}
+const labelOf = txLabel
 
 // ---------------------------------------------------------------------------
 // 10. Three wallets
@@ -37,14 +28,24 @@ export default function Money() {
   const tx = useLoad(() => api.money.transactions())
   const deposits = useLoad(() => api.money.deposits())
   const subs = useLoad(() => api.offerings.mySubscriptions())
+  const orders = useLoad(() => api.trade.orders())
 
   const ws = [...(wallets.data || [])].sort((a, b) => ORDER.indexOf(a.currency) - ORDER.indexOf(b.currency))
-  const holds = (subs.data || []).filter((s) => ['APPLIED', 'ALLOTMENT_PENDING'].includes(s.status))
+  // Everything keeping money back: offer applications and open buy orders.
+  const holds = [
+    ...(subs.data || [])
+      .filter((s) => ['APPLIED', 'ALLOTMENT_PENDING'].includes(s.status))
+      .map((s) => ({ id: s.id, to: `/offers/${s.offering_id}`, title: s.offering_name || 'Public offer', note: 'Held until allotment', amount: s.wallet_hold_amount, currency: s.funding_currency || s.currency })),
+    ...(orders.data || [])
+      .filter((o) => o.side === 'buy' && ['pending', 'partial', 'pending_cancel'].includes(o.status))
+      .map((o) => ({ id: o.id, to: `/orders/${o.id}`, title: `Buy ${o.symbol}`, note: o.status === 'pending_cancel' ? 'Being cancelled' : 'Held for an open order', amount: o.held?.amount || o.estimated_total, currency: o.held?.currency || o.funding_currency || o.currency })),
+  ]
   const incoming = (deposits.data || []).filter((d) => ['pending', 'processing', 'awaiting_funds', 'created'].includes(d.status))
 
   return (
     <div className="stack">
       <PageHead title="Money" sub="Three wallets. Each holds one currency.">
+        <Link className="btn btn-outline" to="/money/accounts">Bank accounts</Link>
         <Link className="btn btn-outline" to="/money/move?tab=withdraw">Withdraw</Link>
         <Link className="btn btn-primary" to="/money/move">Add money</Link>
       </PageHead>
@@ -56,7 +57,7 @@ export default function Money() {
             <div className="row"><span className="lab">{NAMES[w.currency] || w.currency}</span><Pill kind="quiet">{w.currency}</Pill></div>
             <div className="big">{formatMoney(w.available_balance, w.currency)}</div>
             <div className="sub muted">
-              {Number(w.reserved_balance) > 0 ? `Available. ${formatMoney(w.reserved_balance, w.currency, { decimals: 0 })} more is held for open orders or public offers (total ${formatMoney(w.balance, w.currency, { decimals: 0 })})` : Number(w.pending_balance) > 0 ? `${formatMoney(w.pending_balance, w.currency, { decimals: 0 })} on its way` : 'Available. Nothing on hold'}
+              {Number(w.reserved_balance) > 0 ? `Available. ${formatMoney(w.reserved_balance, w.currency)} more is held for open orders or public offers (total ${formatMoney(w.balance, w.currency)})` : Number(w.pending_balance) > 0 ? `${formatMoney(w.pending_balance, w.currency)} on its way` : 'Available. Nothing on hold'}
             </div>
           </div>
         ))}
@@ -72,7 +73,7 @@ export default function Money() {
                   <tr key={t.id} className="clickable" onClick={() => navigate(`/money/transactions?id=${t.id}`)}>
                     <td><strong>{labelOf(t)}</strong>{t.symbol && <div className="xs muted">{t.symbol}</div>}</td>
                     <td className="small muted">{formatDateTime(txTime(t))}</td>
-                    <td className={`num ${Number(t.amount) >= 0 ? 'up' : ''}`}>{signed(t.amount, t.currency, { decimals: 0 })}</td>
+                    <td className={`num ${Number(t.amount) >= 0 ? 'up' : ''}`}>{signed(t.amount, t.currency)}</td>
                     <td><StatusPill status={t.status || 'completed'} /></td>
                   </tr>
                 ))}
@@ -83,15 +84,15 @@ export default function Money() {
         <div className="stack">
           <Card title="Holds">
             {holds.length ? holds.map((h) => (
-              <Link key={h.id} to={`/offers/${h.offering_id}`} className="list-row" style={{ color: 'inherit' }}>
-                <div className="grow"><div style={{ fontWeight: 600, color: 'var(--ink)' }}>{h.offering_name || 'Public offer'}</div><div className="xs muted">Held until allotment</div></div>
-                <strong>{formatMoney(h.amount_held || h.amount || 0, h.currency || 'NGN', { decimals: 0 })}</strong>
+              <Link key={h.id} to={h.to} className="list-row" style={{ color: 'inherit' }}>
+                <div className="grow"><div style={{ fontWeight: 600, color: 'var(--ink)' }}>{h.title}</div><div className="xs muted">{h.note}</div></div>
+                <strong>{formatMoney(h.amount, h.currency)}</strong>
               </Link>
             )) : <p className="small muted">Nothing is on hold.</p>}
           </Card>
           <Card title="On its way">
             {incoming.length ? incoming.map((d) => (
-              <div className="list-row" key={d.id}><div className="grow"><div style={{ fontWeight: 600, color: 'var(--ink)' }}>Incoming deposit</div><div className="xs muted">{d.method?.replace(/_/g, ' ')}</div></div><strong>{formatMoney(d.amount, d.currency, { decimals: 0 })}</strong></div>
+              <div className="list-row" key={d.id}><div className="grow"><div style={{ fontWeight: 600, color: 'var(--ink)' }}>Incoming deposit</div><div className="xs muted">{d.method?.replace(/_/g, ' ')}</div></div><strong>{formatMoney(d.amount, d.currency)}</strong></div>
             )) : <p className="small muted">Nothing is on its way.</p>}
           </Card>
           <p className="xs muted">Money usually shows within one banking day. Each currency stays in its own wallet.</p>
@@ -120,33 +121,78 @@ export function MoneyMove() {
       <div className="page-narrow" style={{ maxWidth: 760 }}>
         {tab === 'add' && <AddMoney sources={sources.data || []} deposits={deposits} onDone={reload} isSampleData={isSampleData} />}
         {tab === 'withdraw' && <Withdraw sources={sources.data || []} wallets={wallets.data || []} onDone={reload} />}
-        {tab === 'convert' && <Convert wallets={wallets.data || []} />}
+        {tab === 'convert' && <Convert wallets={wallets.data || []} onDone={reload} isSampleData={isSampleData} />}
       </div>
     </div>
   )
 }
 
-// Moving money between wallets is not an endpoint in the Bluum documentation
-// we have, so this shows the quote the screen needs from a sample rate.
-const RATES = { 'USD>NGN': 1512.4, 'NGN>USD': 1 / 1512.4, 'USD>KES': 129.1, 'KES>USD': 1 / 129.1, 'NGN>KES': 129.1 / 1512.4, 'KES>NGN': 1512.4 / 129.1 }
-function Convert({ wallets }) {
+// Bluum documents no way to move money between wallets. In sample mode the
+// sample service does it so the flow can be tested; in live mode it is off.
+function Convert({ wallets, onDone, isSampleData }) {
   const [from, setFrom] = useState('NGN')
   const [to, setTo] = useState('USD')
   const [amount, setAmount] = useState('')
   const [quote, setQuote] = useState(null)
-  const rate = RATES[`${from}>${to}`]
+  const [done, setDone] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState(null)
   const w = wallets.find((x) => x.currency === from)
-  const fee = Number(amount) * 0.005
+  const short = w ? Number(amount) - Number(w.available_balance) : 0
+
+  const reset = () => { setQuote(null); setDone(null); setError(null) }
+  function pickFrom(c) {
+    setFrom(c)
+    if (c === to) setTo(ORDER.find((x) => x !== c))
+    reset()
+  }
+
+  async function run(fn) {
+    setBusy(true)
+    setError(null)
+    try {
+      await fn()
+    } catch (e) {
+      setError(e)
+    } finally {
+      setBusy(false)
+    }
+  }
+  const getQuote = () => run(async () => setQuote((await api.money.quoteConversion({ from, to, amount })).data))
+  const confirm = () => run(async () => {
+    const res = await api.money.convert({ from, to, amount }, newKey())
+    setDone(res.data)
+    setQuote(null)
+    setAmount('')
+    onDone()
+  })
+
+  if (!isSampleData) {
+    return <Card title="Convert"><Notice kind="info" title="Not available yet">Converting between wallets is coming later.</Notice></Card>
+  }
 
   return (
     <Card title="Convert">
-      <Field label="From"><select value={from} onChange={(e) => { setFrom(e.target.value); setQuote(null) }}>{ORDER.map((c) => <option key={c} value={c}>{c}</option>)}</select></Field>
-      <Field label="To"><select value={to} onChange={(e) => { setTo(e.target.value); setQuote(null) }}>{ORDER.filter((c) => c !== from).map((c) => <option key={c} value={c}>{c}</option>)}</select></Field>
-      <Field label={`Amount (${from})`} hint={w ? `Available ${formatMoney(w.available_balance, from)}` : undefined}><input type="number" min="0" value={amount} onChange={(e) => { setAmount(e.target.value); setQuote(null) }} /></Field>
-      <p className="small muted" style={{ marginBottom: 12 }}>Rate {rate ? (from === 'NGN' || (from === 'KES' && to === 'NGN') ? `1 ${to} = ${(1 / rate).toFixed(2)} ${from}` : `1 ${from} = ${rate.toFixed(2)} ${to}`) : '—'} · you see the final quote before you confirm.</p>
-      {quote && <div className="mt-sm"><KV k="You send" v={formatMoney(quote.send, from)} /><KV k="Fee" v={formatMoney(quote.fee, from)} /><KV k="You get about" v={formatMoney(quote.get, to)} /></div>}
-      <button className="btn btn-primary btn-block" disabled={!(Number(amount) > 0)} onClick={() => setQuote({ send: Number(amount), fee, get: (Number(amount) - fee) * rate })}>Get quote</button>
-      <SampleNote>Converting between wallets is not connected. The rate and fee here are invented; this needs an endpoint or a partner at Bluum.</SampleNote>
+      {done && <div style={{ marginBottom: 14 }}><Notice kind="good" title="Converted">{formatMoney(done.amount, done.from)} became {formatMoney(done.receive_amount, done.to)}.</Notice></div>}
+      <Field label="From"><select value={from} onChange={(e) => pickFrom(e.target.value)}>{ORDER.map((c) => <option key={c} value={c}>{c}</option>)}</select></Field>
+      <Field label="To"><select value={to} onChange={(e) => { setTo(e.target.value); reset() }}>{ORDER.filter((c) => c !== from).map((c) => <option key={c} value={c}>{c}</option>)}</select></Field>
+      <Field label={`Amount (${from})`} hint={w ? `Available ${formatMoney(w.available_balance, from)}` : undefined}><input type="number" min="0" step="0.01" value={amount} onChange={(e) => { setAmount(e.target.value); reset() }} /></Field>
+      {short > 0.004 && <div style={{ marginBottom: 12 }}><Notice kind="warn">Not enough in this wallet. You are {formatMoney(short, from)} short.</Notice></div>}
+      <ErrorNote error={error} />
+      {quote ? (
+        <>
+          <KV k="You send" v={formatMoney(quote.amount, quote.from)} />
+          <KV k="Fee" v={formatMoney(quote.fee_amount, quote.from)} />
+          <KV k="You get" v={formatMoney(quote.receive_amount, quote.to)} />
+          <div className="stack-sm mt">
+            <button className="btn btn-primary btn-block" disabled={busy || short > 0.004} onClick={confirm}>{busy ? 'Converting…' : 'Confirm and convert'}</button>
+            <button className="btn btn-outline btn-block" disabled={busy} onClick={reset}>Back</button>
+          </div>
+        </>
+      ) : (
+        <button className="btn btn-primary btn-block" disabled={busy || !(Number(amount) > 0) || short > 0.004} onClick={getQuote}>Get quote</button>
+      )}
+      <SampleNote>Sample rate and fee. Converting for real needs a service from Bluum or a partner.</SampleNote>
     </Card>
   )
 }

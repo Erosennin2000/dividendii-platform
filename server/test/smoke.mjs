@@ -3,7 +3,8 @@
 // money, buy, sell, apply for an offering, buy a bond, buy a portfolio,
 // create a gift.
 //
-//   node src/index.js            # in one terminal
+//   MOCK_MARKET_HOURS=off node src/index.js   # in one terminal; "off" keeps
+//                                             # the sample markets open
 //   node test/smoke.mjs          # in another
 //
 // It prints a line per step and exits non-zero on the first failure, so it

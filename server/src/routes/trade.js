@@ -9,7 +9,8 @@
 
 import { Router } from 'express'
 import { randomUUID } from 'node:crypto'
-import { orders, positions, assets, investors } from '../bluum/api.js'
+import { orders, positions, assets, investors, wallets } from '../bluum/api.js'
+import { isMarketOpen } from '../market-hours.js'
 import { bluumMode } from '../bluum/client.js'
 import { orderTags } from '../db/index.js'
 import { route, badRequest, forbidden } from '../errors.js'
@@ -84,13 +85,54 @@ export async function buildOrderBody(body) {
   return { out, asset }
 }
 
+const SIGN = { NGN: '₦', USD: '$', KES: 'KSh' }
+const amountWords = (n, currency) =>
+  `${SIGN[currency] || `${currency} `}${Number(n).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+const dayWords = (iso) => new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
+const LARGEST_QUANTITY = 100_000_000
+
+// Why this order could not be placed right now, in a sentence, or null. Said
+// on the ticket, so nobody reaches Confirm only to be refused.
+async function orderProblem(investorId, out, asset, estimate) {
+  if (Number(out.quantity || 0) > LARGEST_QUANTITY) return 'That number is too large. Check it and try again.'
+
+  if (out.side === 'sell') {
+    const [held, open] = await Promise.all([
+      positions.list(investorId, { non_zero_only: true }).then((r) => r.data || []),
+      orders.list(investorId, { limit: 50 }).then((r) => r.data || []),
+    ])
+    const p = held.find((x) => x.symbol === asset.symbol)
+    if (!p) return `You do not own any ${asset.symbol} to sell.`
+    const promised = open
+      .filter((o) => o.symbol === asset.symbol && o.side === 'sell' && ['pending', 'partial', 'pending_cancel'].includes(o.status))
+      .reduce((s, o) => s + Number(o.quantity), 0)
+    const settled = Number(p.settled_quantity ?? p.quantity)
+    const sellable = Math.max(settled - promised, 0)
+    if (Number(out.quantity) <= sellable) return null
+    if (Number(out.quantity) > Number(p.quantity)) return `You own ${p.quantity} ${asset.symbol}, so you cannot sell more than that.`
+    if (settled < Number(p.quantity)) {
+      return `You can sell ${sellable} now. Shares you bought recently have not settled yet${p.settles_on ? `; they should be ready on ${dayWords(p.settles_on)}` : ''}.`
+    }
+    return `You can sell ${sellable} now. The rest is already in another sell order.`
+  }
+
+  const wallet = (await wallets.list(investorId).then((r) => r.data || [])).find((w) => w.currency === out.funding_currency)
+  if (wallet && out.funding_currency === asset.currency) {
+    const short = Number(estimate.estimated_total) - Number(wallet.available_balance)
+    if (short > 0.004) return `Not enough cash. You are ${amountWords(short, asset.currency)} short.`
+  }
+  return null
+}
+
 router.post(
   '/estimate',
   requireInvestor,
   route(async (req, res) => {
     const { out, asset } = await buildOrderBody(req.body)
     const estimate = await orders.estimate(req.user.investor_id, out)
-    ok(res, estimate, { currency: asset.currency, symbol: asset.symbol })
+    const problem = await orderProblem(req.user.investor_id, out, asset, estimate)
+    const marketOpen = process.env.MOCK_MARKET_HOURS === 'off' || isMarketOpen(asset.country)
+    ok(res, { ...estimate, problem, market_open: marketOpen }, { currency: asset.currency, symbol: asset.symbol })
   }),
 )
 

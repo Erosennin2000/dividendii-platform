@@ -4,7 +4,7 @@
 // puts together is not a fund run by a fund house.
 
 import { useEffect, useState } from 'react'
-import { api, formatMoney, formatQuantity, formatPercent, newKey } from '../api.js'
+import { api, formatMoney, formatQuantity, formatPercent, newKey, signed, tone } from '../api.js'
 import { useLoad, useSession } from '../session.jsx'
 import { Card, Loading, Empty, Notice, ErrorNote, Field, Modal, FeeRows, useDebounced } from '../components/ui.jsx'
 
@@ -33,7 +33,8 @@ export default function Portfolios() {
                 <th>Portfolio</th>
                 <th className="num">Units</th>
                 <th className="num">Value</th>
-                <th className="num">Cost</th>
+                <th className="num">You paid</th>
+                <th className="num">Gain or loss</th>
               </tr>
             </thead>
             <tbody>
@@ -45,6 +46,7 @@ export default function Portfolios() {
                   <td className="num">{formatQuantity(h.units)}</td>
                   <td className="num">{formatMoney(h.market_value, h.currency)}</td>
                   <td className="num">{formatMoney(h.total_cost_basis, h.currency)}</td>
+                  <td className={`num ${tone(Number(h.market_value) - Number(h.total_cost_basis))}`}>{signed(Number(h.market_value) - Number(h.total_cost_basis), h.currency)}</td>
                 </tr>
               ))}
             </tbody>
@@ -87,6 +89,8 @@ export default function Portfolios() {
                   {p.description}
                 </p>
               )}
+
+              {p.minimum_investment && <p className="small" style={{ marginBottom: 12 }}>Smallest investment: <strong>{formatMoney(p.minimum_investment, p.currency)}</strong></p>}
 
               {(p.constituents || []).length > 0 && (
                 <div style={{ marginBottom: 14 }}>
@@ -186,9 +190,12 @@ function BuyPortfolio({ portfolio, onClose, onDone }) {
             </div>
           )}
 
+          {amount !== '' && Number(amount) < Number(portfolio.minimum_investment || 0) && (
+            <div style={{ marginBottom: 12 }}><Notice kind="warn">The smallest investment is {formatMoney(portfolio.minimum_investment, portfolio.currency)}.</Notice></div>
+          )}
           <ErrorNote error={error} />
 
-          <button className="btn btn-primary btn-block" disabled={busy || !canTrade || !estimate}>
+          <button className="btn btn-primary btn-block" disabled={busy || !canTrade || !estimate || Number(amount) < Number(portfolio.minimum_investment || 0)}>
             {busy ? 'Buying…' : 'Invest'}
           </button>
         </form>

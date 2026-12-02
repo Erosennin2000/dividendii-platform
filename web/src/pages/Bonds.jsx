@@ -47,7 +47,7 @@ export default function Bonds() {
         ) : (
           <table>
             <thead>
-              <tr><th>Bond</th><th className="num">Coupon</th><th className="num">Yield</th><th className="num">Price (% of par)</th><th>Matures</th><th /></tr>
+              <tr><th>Bond</th><th className="num">Coupon</th><th className="num">Yield</th><th className="num">Price (% of par)</th><th className="num">Smallest</th><th>Matures</th><th /></tr>
             </thead>
             <tbody>
               {list.map((b) => (
@@ -59,6 +59,7 @@ export default function Bonds() {
                   <td className="num">{b.bond?.coupon_rate ? formatPercent(b.bond.coupon_rate) : '—'}</td>
                   <td className="num">{b.bond?.yield_to_maturity ? formatPercent(b.bond.yield_to_maturity) : '—'}</td>
                   <td className="num">{b.price}</td>
+                  <td className="num">{b.bond?.min_increment ? formatMoney(b.bond.min_increment, b.currency) : '—'}<div className="xs muted">face value</div></td>
                   <td>{formatDate(b.bond?.maturity_date)}<div className="xs muted">Settles {b.bond?.settlement_convention || '—'}</div></td>
                   <td className="num"><Link className="btn btn-outline btn-sm" to={`/bonds/${b.symbol}`} onClick={(e) => e.stopPropagation()}>Trade</Link></td>
                 </tr>

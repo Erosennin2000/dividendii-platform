@@ -22,6 +22,8 @@ export default function OfferDetail() {
   const { canTrade, user } = useSession()
   const offer = useLoad(() => api.offerings.get(id), [id])
   const mine = useLoad(() => api.offerings.mySubscriptions(), [id])
+  // Kept here so the success message stays after the page refreshes itself.
+  const [applied, setApplied] = useState(null)
 
   if (offer.loading && !offer.data) return <Loading rows={6} />
   if (offer.error && !offer.data) return <ErrorNote error={offer.error} onRetry={offer.reload} />
@@ -88,15 +90,17 @@ export default function OfferDetail() {
                 <StatusPill status={existing.status} />
               </div>
               {existing.status === 'APPLIED' && canApply && existing.withdrawal_allowed && o.withdrawal_allowed && (
-                <WithdrawApplication id={existing.id} onDone={() => (mine.reload(), offer.reload())} />
+                <WithdrawApplication id={existing.id} onDone={() => (setApplied(null), mine.reload(), offer.reload())} />
               )}
             </Card>
           )}
         </div>
 
-        {canApply && !existing ? (
+        {applied && applied.offering_id === o.id ? (
+          <Applied done={applied} />
+        ) : canApply && !existing ? (
           countryAllowed ? (
-            <ApplyForm offer={o} canTrade={canTrade} onDone={() => (mine.reload(), offer.reload())} />
+            <ApplyForm offer={o} canTrade={canTrade} onDone={(sub) => (setApplied(sub), mine.reload(), offer.reload())} />
           ) : (
             <Card title="Not open to you">
               <Notice kind="warn" title="Where you live">
@@ -128,6 +132,23 @@ const Row = ({ label, value }) => (
   </div>
 )
 
+const Applied = ({ done }) => (
+  <Card title="Application received">
+    <div className="stack">
+      <Notice kind="good" title="You have applied">
+        {formatQuantity(done.quantity)} units, {formatMoney(done.wallet_hold_amount, done.funding_currency || done.currency)} held in your wallet.
+      </Notice>
+      <p className="small muted">
+        Nothing has been spent. When the offer closes you will be told how many units you were given, and anything
+        unused is released.
+      </p>
+      <Link className="btn btn-outline" to="/offers">
+        Back to offers
+      </Link>
+    </div>
+  </Card>
+)
+
 function ApplyForm({ offer, canTrade, onDone }) {
   const [units, setUnits] = useState(String(offer.min_subscription_units || ''))
   const [read, setRead] = useState(false)
@@ -135,7 +156,6 @@ function ApplyForm({ offer, canTrade, onDone }) {
   const [quoteError, setQuoteError] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
-  const [done, setDone] = useState(null)
   const debounced = useDebounced(units)
 
   useEffect(() => {
@@ -156,32 +176,12 @@ function ApplyForm({ offer, canTrade, onDone }) {
     setError(null)
     try {
       const res = await api.offerings.apply(offer.id, units, newKey(), read)
-      setDone(res.data)
-      onDone()
+      onDone(res.data)
     } catch (err) {
       setError(err)
     } finally {
       setBusy(false)
     }
-  }
-
-  if (done) {
-    return (
-      <Card title="Application received">
-        <div className="stack">
-          <Notice kind="good" title="You have applied">
-            {formatQuantity(done.quantity)} units, {formatMoney(done.wallet_hold_amount, done.funding_currency || done.currency)} held in your wallet.
-          </Notice>
-          <p className="small muted">
-            Nothing has been spent. When the offer closes you will be told how many units you were given, and anything
-            unused is released.
-          </p>
-          <Link className="btn btn-outline" to="/offers">
-            Back to offers
-          </Link>
-        </div>
-      </Card>
-    )
   }
 
   return (

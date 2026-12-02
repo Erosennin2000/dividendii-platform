@@ -16,6 +16,7 @@
 
 import { randomUUID } from 'node:crypto'
 import { BluumError } from '../errors.js'
+import { isMarketOpen } from '../market-hours.js'
 
 const id = (prefix) => `${prefix}_${randomUUID().replace(/-/g, '').slice(0, 26)}`
 const money = (n) => Number(n).toFixed(2)
@@ -241,6 +242,7 @@ function buildPortfolios() {
       status: 'published',
       currency: 'NGN',
       unit_price: '112.40',
+      minimum_investment: '5000.00',
       inception_date: '2026-03-02',
       constituents: [
         { symbol: 'DANGCEM', weight: '0.25' },
@@ -257,6 +259,7 @@ function buildPortfolios() {
       status: 'published',
       currency: 'USD',
       unit_price: '58.15',
+      minimum_investment: '10.00',
       inception_date: '2026-03-02',
       constituents: [
         { symbol: 'SCHD', weight: '0.40' },
@@ -352,6 +355,66 @@ function release(investorId, currency, amount) {
   w.reserved_balance = money(Number(w.reserved_balance) - Number(amount))
   w.available_balance = money(Number(w.available_balance) + Number(amount))
   syncWallet(w)
+}
+
+// Held money that has now been spent leaves the wallet for good.
+function spendReserved(investorId, currency, amount) {
+  const w = walletFor(investorId, currency)
+  if (!w) return
+  w.reserved_balance = money(Number(w.reserved_balance) - Number(amount))
+  syncWallet(w)
+}
+
+// Gives back the money kept for an order that will not fill. Orders saved
+// before holds were introduced had the money taken out, so it is paid back.
+function releaseOrderHold(investorId, order) {
+  if (order.side !== 'buy' || !order.held) return
+  if (order.held.reserved) release(investorId, order.held.currency, order.held.amount)
+  else credit(investorId, order.held.currency, order.held.amount)
+  order.held = null
+}
+
+const OPEN_ORDER = ['pending', 'partial', 'pending_cancel']
+
+// Shares already promised to open sell orders cannot be sold again.
+function sellableQuantity(investorId, symbol) {
+  const promised = (state.orders.get(investorId) || [])
+    .filter((o) => o.symbol === symbol && o.side === 'sell' && OPEN_ORDER.includes(o.status))
+    .reduce((s, o) => s + Number(o.quantity), 0)
+  return Math.max(settledQuantity(investorId, symbol) - promised, 0)
+}
+
+// The sample market is open during the real hours of that market. Tests set
+// MOCK_MARKET_HOURS=off so they give the same answer at any time of day.
+const marketOpenFor = (asset) =>
+  isBond(asset) || process.env.MOCK_MARKET_HOURS === 'off' || isMarketOpen(asset.country)
+
+const priceReached = (order, asset) =>
+  order.type === 'market' ||
+  (order.side === 'buy' && Number(order.limit_price) >= Number(asset.price)) ||
+  (order.side === 'sell' && Number(order.limit_price) <= Number(asset.price))
+
+// What a real exchange does between one visit and the next: finishes a
+// cancellation, fills a waiting order once the market opens, settles shares
+// whose settlement day has arrived.
+function advance(investorId) {
+  const today = nowIso().slice(0, 10)
+  for (const p of state.positions.get(investorId) || []) {
+    if (p.settles_on && p.settles_on <= today) p.settled_quantity = p.quantity
+  }
+  for (const o of [...(state.orders.get(investorId) || [])].reverse()) {
+    if (o.status === 'pending_cancel') {
+      releaseOrderHold(investorId, o)
+      o.status = 'cancelled'
+      o.updated_at = nowIso()
+    } else if (o.status === 'pending' && o.queued) {
+      const asset = state.assets.get(o.symbol)
+      if (asset && marketOpenFor(asset)) {
+        o.queued = false
+        if (priceReached(o, asset)) fillOrder(investorId, o, asset)
+      }
+    }
+  }
 }
 
 function addTransaction(investorId, tx) {
@@ -499,15 +562,15 @@ function placeOrder(investorId, body) {
   }
 
   if (body.side === 'sell') {
-    if (Number(body.quantity) > settledQuantity(investorId, asset.symbol)) {
+    if (Number(body.quantity) > sellableQuantity(investorId, asset.symbol)) {
       throw mockError(400, 'BLUM-400-017', 'Insufficient position: those shares are not available to sell.')
     }
   } else {
-    // Cash is taken from the funding wallet. Different currency from the
-    // asset is converted at a fixed sandbox rate.
+    // Cash is held in the funding wallet until the order fills. Different
+    // currency from the asset is converted at a fixed sandbox rate.
     const cost = convert(estimate.estimated_total, asset.currency, fundingCurrency)
-    debit(investorId, fundingCurrency, cost)
-    estimate._held = { currency: fundingCurrency, amount: money(cost) }
+    reserve(investorId, fundingCurrency, cost)
+    estimate._held = { currency: fundingCurrency, amount: money(cost), reserved: true }
   }
 
   const order = {
@@ -543,18 +606,20 @@ function placeOrder(investorId, body) {
   arr.unshift(order)
   state.orders.set(investorId, arr)
 
-  // Market orders fill at once. A limit order fills only if its price is
-  // already reached, otherwise it stays open, as it would in a real market.
-  const crosses =
-    body.type === 'market' ||
-    (body.side === 'buy' && Number(body.limit_price) >= Number(asset.price)) ||
-    (body.side === 'sell' && Number(body.limit_price) <= Number(asset.price))
-  if (crosses) fillOrder(investorId, order, asset)
+  // While the market is open a market order fills at once, and a limit order
+  // fills if its price is already reached. While it is closed the order waits.
+  if (!marketOpenFor(asset) && !body.extended_hours) order.queued = true
+  else if (priceReached(order, asset)) fillOrder(investorId, order, asset)
   return order
 }
 
 function fillOrder(investorId, order, asset) {
   order.status = 'filled'
+  order.queued = false
+  if (order.side === 'buy' && order.held?.reserved) {
+    spendReserved(investorId, order.held.currency, order.held.amount)
+    order.held = null
+  }
   order.filled_quantity = order.quantity
   order.average_price = order.limit_price || asset.price
   order.filled_at = nowIso()
@@ -583,10 +648,10 @@ function fillOrder(investorId, order, asset) {
         current_price: asset.price,
         market_value: '0.00',
         unrealized_pl: '0.00',
-        settles_on: new Date(Date.now() + 864e5).toISOString().slice(0, 10),
       }
       positions.push(pos)
     }
+    pos.settles_on = new Date(Date.now() + 864e5).toISOString().slice(0, 10)
     const newQty = Number(pos.quantity) + qty
     const newCost = Number(pos.total_cost_basis) + Number(order.order_value)
     pos.quantity = String(newQty)
@@ -999,6 +1064,8 @@ on('GET', /^\/banks$/, (_m, { query }) => {
   })))
 })
 
+const SIGN = { NGN: '₦', USD: '$', KES: 'KSh' }
+
 function methodDetailsFor(method, currency, amount) {
   if (!['manual_bank_transfer', 'wire', 'international_wire'].includes(method)) return null
   return {
@@ -1007,7 +1074,7 @@ function methodDetailsFor(method, currency, amount) {
       bank_name: 'Sample Settlement Bank',
       account_name: 'Bluum Finance Client Account (sample)',
       account_number: '0000000000',
-      instructions: `Send exactly ${money(amount)} ${currency} and quote the reference code. Sample details from the mock service, never use for a real transfer.`,
+      instructions: `Send exactly ${SIGN[currency] || `${currency} `}${Number(amount).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} and quote the reference code. A bank transfer usually shows in your wallet within one banking day. These are sample details, never use them for a real transfer.`,
     },
     expires_at: new Date(Date.now() + 3 * 864e5).toISOString(),
   }
@@ -1048,11 +1115,13 @@ on('POST', /^\/investors\/(inv_[^/]+)\/deposits$/, (m, { body, idempotencyKey })
   })
 })
 
+const METHOD_WORDS = { manual_bank_transfer: 'bank transfer', ach: 'direct debit', card: 'card', wire: 'wire transfer', international_wire: 'international wire' }
+
 function completeDeposit(investorId, d) {
   d.status = 'completed'
   d.completed_at = nowIso()
   credit(investorId, d.currency, d.amount)
-  addTransaction(investorId, { type: 'deposit', amount: d.amount, currency: d.currency, description: `Deposit by ${d.method}` })
+  addTransaction(investorId, { type: 'deposit', amount: d.amount, currency: d.currency, description: `Money added by ${METHOD_WORDS[d.method] || 'payment'}` })
 }
 
 on('GET', /^\/investors\/(inv_[^/]+)\/deposits$/, (m) => list(state.deposits.get(m[1]) || []))
@@ -1075,6 +1144,34 @@ on('POST', /^\/investors\/(inv_[^/]+)\/deposits\/(dep_[^/]+)\/simulate$/, (m) =>
   return d
 })
 
+// Bluum's documentation has no endpoint for moving money between wallets, so
+// this exists only in the sample service, at invented rates and a 0.5% fee.
+const WALLET_RATES = { NGN: 1, USD: 1512.4, KES: 1512.4 / 129.1 } // naira per unit
+function convertQuote(body) {
+  const { from, to } = body || {}
+  const amount = Number(body?.amount)
+  if (!WALLET_RATES[from] || !WALLET_RATES[to] || from === to) throw mockError(400, 'sample_notice', 'Choose two different wallets.')
+  if (!(amount > 0) || decimalsOf(body.amount) > 2) throw mockError(400, 'sample_notice', 'Enter an amount with at most 2 decimal places.')
+  const fee = Number(money(amount * 0.005))
+  const rate = WALLET_RATES[from] / WALLET_RATES[to]
+  const received = Number(money((amount - fee) * rate))
+  if (!(received > 0)) throw mockError(400, 'sample_notice', 'That amount is too small to convert.')
+  return { object: 'conversion_quote', from, to, amount: money(amount), fee_amount: money(fee), rate: rate.toFixed(8), receive_amount: money(received) }
+}
+on('POST', /^\/investors\/(inv_[^/]+)\/conversions\/quote$/, (_m, { body }) => convertQuote(body))
+on('POST', /^\/investors\/(inv_[^/]+)\/conversions$/, (m, { body, idempotencyKey }) => {
+  const investorId = m[1]
+  requireActive(investorId)
+  return withIdempotency(idempotencyKey, investorId, body, () => {
+    const q = convertQuote(body)
+    debit(investorId, q.from, q.amount)
+    credit(investorId, q.to, q.receive_amount)
+    addTransaction(investorId, { type: 'conversion', amount: `-${q.amount}`, currency: q.from, description: `Converted ${q.from} to ${q.to}` })
+    addTransaction(investorId, { type: 'conversion', amount: q.receive_amount, currency: q.to, description: `Converted ${q.from} to ${q.to}` })
+    return { ...q, object: 'conversion', id: id('cnv'), status: 'completed' }
+  })
+})
+
 function withdrawalFee(method, currency) {
   if (currency === 'NGN') return 100
   if (currency === 'KES') return 50
@@ -1086,7 +1183,7 @@ function checkWithdrawal(investorId, body, needSource) {
   if (!WITHDRAWAL_METHODS[method].includes(currency)) throw mockError(400, 'BLUM-400-001', `${method} is not available for ${currency}.`)
   if (!(Number(body?.amount) > 0)) throw mockError(400, 'BLUM-400-001', 'amount must be greater than zero.')
   const minimum = WITHDRAWAL_MINIMUM[currency] || 10
-  if (Number(body.amount) < minimum) throw mockError(400, 'BLUM-400-001', `The smallest withdrawal is ${money(minimum)} ${currency}.`)
+  if (Number(body.amount) < minimum) throw mockError(400, 'sample_notice', `The smallest withdrawal is ${money(minimum)} ${currency}.`)
   if (needSource) {
     const fs = (state.fundingSources.get(investorId) || []).find((f) => f.id === body.funding_source_id && f.status === 'active')
     if (!fs) throw mockError(400, 'BLUM-400-001', 'funding_source_id must be an active funding source.')
@@ -1144,6 +1241,7 @@ on('POST', /^\/investors\/(inv_[^/]+)\/withdrawals\/(wd_[^/]+)\/cancel$/, (m) =>
   if (w.status !== 'pending') throw mockError(409, 'BLUM-409-002', 'That withdrawal is already being paid out or has finished.')
   w.status = 'cancelled'
   credit(m[1], w.currency, w.total_amount)
+  addTransaction(m[1], { type: 'withdrawal_cancelled', amount: w.total_amount, currency: w.currency, description: 'Withdrawal cancelled' })
   return w
 })
 
@@ -1284,34 +1382,35 @@ on('POST', /^\/investors\/(inv_[^/]+)\/orders\/(ord_[^/]+)\/cancel$/, (m) => {
   if (!['pending', 'partial'].includes(o.status)) {
     throw mockError(409, 'BLUM-400-031', 'This order can no longer be cancelled.')
   }
-  // Bluum answers pending_cancel first; the simulate call (or a webhook in
-  // live mode) completes it.
+  // Bluum answers pending_cancel first and finishes shortly after. Here it
+  // finishes on the customer's next look (see advance), and the money held for
+  // it goes back then. In live mode a webhook reports the same thing.
   o.status = 'pending_cancel'
   o.updated_at = nowIso()
-  return o
+  return { ...o }
 })
 on('POST', /^\/investors\/(inv_[^/]+)\/orders\/(ord_[^/]+)\/simulate-cancel$/, (m) => {
   const o = (state.orders.get(m[1]) || []).find((x) => x.id === m[2])
   if (!o) throw mockError(404, 'BLUM-404-006', 'No such order.')
   if (o.status !== 'pending_cancel') return o
+  releaseOrderHold(m[1], o)
   o.status = 'cancelled'
   o.updated_at = nowIso()
-  if (o.side === 'buy' && o.held) credit(m[1], o.held.currency, o.held.amount)
   return o
 })
 on('POST', /^\/investors\/(inv_[^/]+)\/orders\/(ord_[^/]+)\/simulate-expire$/, (m) => {
   const o = (state.orders.get(m[1]) || []).find((x) => x.id === m[2])
   if (!o) throw mockError(404, 'BLUM-404-006', 'No such order.')
   if (!['pending', 'partial'].includes(o.status)) return o
+  releaseOrderHold(m[1], o)
   o.status = 'expired'
   o.updated_at = nowIso()
-  if (o.side === 'buy' && o.held) credit(m[1], o.held.currency, o.held.amount)
   return o
 })
 on('POST', /^\/investors\/(inv_[^/]+)\/orders\/(ord_[^/]+)\/simulate$/, (m) => {
   const o = (state.orders.get(m[1]) || []).find((x) => x.id === m[2])
   if (!o) throw mockError(404, 'BLUM-404-006', 'No such order.')
-  if (o.status !== 'filled') fillOrder(m[1], o, assetOrThrow(o.symbol))
+  if (['pending', 'partial'].includes(o.status)) fillOrder(m[1], o, assetOrThrow(o.symbol))
   settleAll(m[1])
   return o
 })
@@ -1448,15 +1547,23 @@ on('POST', /^\/investors\/(inv_[^/]+)\/subscriptions\/(sub_[^/]+)\/withdraw$/, (
   if (s.status !== 'APPLIED') throw mockError(409, 'BLUM-409-002', 'That application can no longer be withdrawn.')
   s.status = 'WITHDRAWN'
   release(m[1], s.funding_currency, s.wallet_hold_amount)
+  addTransaction(m[1], {
+    type: 'offering_release',
+    amount: s.wallet_hold_amount,
+    currency: s.funding_currency,
+    description: `Application withdrawn: ${s.offering_name}`,
+  })
   return s
 })
 
 // --- Portfolios (PTFs) ---
-on('GET', /^\/ptfs$/, () => list(state.portfolios))
+const minimumOf = (p) => Number(p.minimum_investment || (p.currency === 'NGN' ? 5000 : 10))
+const withMinimum = (p) => ({ ...p, minimum_investment: money(minimumOf(p)) })
+on('GET', /^\/ptfs$/, () => list(state.portfolios.map(withMinimum)))
 on('GET', /^\/ptfs\/(ptf_[^/]+)$/, (m) => {
   const p = state.portfolios.find((x) => x.id === m[1])
   if (!p) throw mockError(404, 'BLUM-404-010', 'No such portfolio.')
-  return p
+  return withMinimum(p)
 })
 on('GET', /^\/ptfs\/(ptf_[^/]+)\/price$/, (m) => {
   const p = state.portfolios.find((x) => x.id === m[1])
@@ -1484,6 +1591,10 @@ on('POST', /^\/investors\/(inv_[^/]+)\/ptf-orders$/, (m, { body }) => {
   const p = state.portfolios.find((x) => x.id === body?.ptf_id)
   if (!p) throw mockError(404, 'BLUM-404-010', 'No such portfolio.')
   const amount = Number(body?.amount || 0)
+  const minimum = minimumOf(p)
+  if (amount < minimum) {
+    throw mockError(400, 'sample_notice', `The smallest investment in this portfolio is ${SIGN[p.currency] || ''}${minimum.toLocaleString('en-NG', { minimumFractionDigits: 2 })}.`)
+  }
   const fees = feesFor(amount, p.currency)
   const total = amount + totalFees(fees)
   debit(investorId, p.currency, total)
@@ -1627,7 +1738,10 @@ function adoptInvestor(investorId) {
 
 export function mockRequest({ method, path, query, body, formData, idempotencyKey }) {
   const known = path.match(/^\/investors\/(inv_[^/]+)/)
-  if (known) adoptInvestor(known[1])
+  if (known) {
+    adoptInvestor(known[1])
+    advance(known[1])
+  }
   for (const r of routes) {
     if (r.method !== method) continue
     const m = path.match(r.pattern)

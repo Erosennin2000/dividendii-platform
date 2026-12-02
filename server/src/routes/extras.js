@@ -13,12 +13,13 @@
 
 import { Router } from 'express'
 import { randomUUID } from 'node:crypto'
-import { assets, investors, wallets, positions } from '../bluum/api.js'
+import { assets, investors, wallets, positions, orders, deposits, offerings, portfolios } from '../bluum/api.js'
 import { route, badRequest, notFound } from '../errors.js'
 import { requireUser, requireInvestor, ok } from '../middleware.js'
 import { config } from '../config.js'
 import { users, notices } from '../db/index.js'
 import { sampleWalk } from '../bluum/mock.js'
+import { isMarketOpen } from '../market-hours.js'
 
 const router = Router()
 const sample = (res, data, meta = {}) => ok(res, data, { ...meta, sample: true })
@@ -117,11 +118,11 @@ const INDEXES = [
 const FX = { pair: 'USD/NGN', value: 1512.4 }
 
 const NEWS = [
-  { id: 'n1', title: 'MTN Nigeria schedules half-year dividend payment', tag: 'Company notice', at: 2, symbol: 'MTNN' },
-  { id: 'n2', title: 'Zenith Bank results show higher interest income', tag: 'Results', at: 5, symbol: 'ZENITHBANK' },
+  { id: 'n1', title: 'Sample headline about a dividend notice', tag: 'Sample', at: 2, symbol: 'MTNN' },
+  { id: 'n2', title: 'Sample headline about company results', tag: 'Sample', at: 5, symbol: 'ZENITHBANK' },
   { id: 'n3', title: 'Central bank holds rate at current level', tag: 'Market news', at: 26 },
-  { id: 'n4', title: 'Safaricom adds new payments partner', tag: 'Company news', at: 72, symbol: 'SCOM' },
-  { id: 'n5', title: 'Dangote Cement reports steady volumes', tag: 'Results', at: 98, symbol: 'DANGCEM' },
+  { id: 'n4', title: 'Sample headline about a Kenyan company', tag: 'Sample', at: 72, symbol: 'SCOM' },
+  { id: 'n5', title: 'Sample headline about sales volumes', tag: 'Sample', at: 98, symbol: 'DANGCEM' },
 ]
 const CALENDAR = [
   { id: 'c1', title: 'Lekki Logistics offer closes', kind: 'Rights', date: daysAhead(3), note: '' },
@@ -185,13 +186,10 @@ const hoursAgo = (h) => new Date(Date.now() - h * 36e5).toISOString()
 // Market chrome: ticker, market hours, indexes
 // ---------------------------------------------------------------------------
 function marketStatus(now = new Date()) {
-  const utc = now.getUTCHours() * 60 + now.getUTCMinutes()
-  const weekday = now.getUTCDay() >= 1 && now.getUTCDay() <= 5
-  const within = (from, to) => weekday && utc >= from && utc < to
   return [
-    { code: 'NG', name: 'Nigeria', open: within(9 * 60, 13 * 60 + 30) },
-    { code: 'US', name: 'US', open: within(14 * 60 + 30, 21 * 60) },
-    { code: 'KE', name: 'Kenya', open: within(6 * 60, 12 * 60) },
+    { code: 'NG', name: 'Nigeria', open: isMarketOpen('NG', now) },
+    { code: 'US', name: 'US', open: isMarketOpen('US', now) },
+    { code: 'KE', name: 'Kenya', open: isMarketOpen('KE', now) },
   ]
 }
 
@@ -319,8 +317,13 @@ router.get(
       wallets.list(req.user.investor_id).then((r) => r.data || []),
     ])
     const invested = pos.filter((p) => p.currency === currency).reduce((s, p) => s + Number(p.market_value || 0), 0)
-    const cash = Number(wal.find((w) => w.currency === currency)?.available_balance || 0)
-    const end = invested + cash || 0
+    const wallet = wal.find((w) => w.currency === currency)
+    const cash = Number(wallet?.available_balance || 0) + Number(wallet?.reserved_balance || 0)
+    const baskets = await portfolios
+      .holdings(req.user.investor_id)
+      .then((r) => (r.data || []).filter((h) => h.currency === currency).reduce((s, h) => s + Number(h.market_value || 0), 0))
+      .catch(() => 0)
+    const end = invested + baskets + cash || 0
     const count = RANGES[range]
     const values = end ? series(`${req.user.id}:${currency}:${range}`, end, count, range === '1D' ? 0.002 : 0.006) : Array(count).fill(0)
     const days = RANGE_DAYS[range]
@@ -396,13 +399,34 @@ router.post('/notifications/read', requireUser, async (req, res) => {
   await notices.markAllRead(req.user.id)
   sample(res, { unread: 0 })
 })
-router.get('/attention', requireUser, (_req, res) =>
-  sample(res, [
-    { icon: 'check', text: 'Account approved', to: '/account' },
-    { icon: 'clock', text: 'Lekki Logistics Plc offer closes in 3 days', to: '/offers' },
-    { icon: 'list', text: '1 order open: FGN 2034 limit at 98.40', to: '/orders' },
-    { icon: 'wallet', text: '₦312,500 dividend from MTNN arrived', to: '/money/transactions' },
-  ]),
+// Built from the customer's own account, so nothing appears that is not there.
+router.get(
+  '/attention',
+  requireUser,
+  route(async (req, res) => {
+    const investorId = req.user.investor_id
+    if (!investorId) return ok(res, [{ icon: 'check', text: 'Finish opening your account', to: '/open-account' }])
+    const rows = (p) => p.then((r) => r.data || []).catch(() => [])
+    const [open, incoming, subs] = await Promise.all([
+      rows(orders.list(investorId, { limit: 50 })),
+      rows(deposits.list(investorId)),
+      rows(offerings.subscriptions(investorId)),
+    ])
+    const items = []
+    const waiting = open.filter((o) => ['pending', 'partial'].includes(o.status))
+    if (waiting.length) {
+      items.push({ icon: 'list', text: waiting.length === 1 ? `1 order open: ${waiting[0].side} ${waiting[0].symbol}` : `${waiting.length} orders are open`, to: '/orders' })
+    }
+    const coming = incoming.filter((d) => d.status === 'pending')
+    if (coming.length) {
+      items.push({ icon: 'wallet', text: coming.length === 1 ? 'A deposit is waiting for your bank transfer' : `${coming.length} deposits are on their way`, to: '/money/move' })
+    }
+    const applied = subs.filter((x) => x.status === 'APPLIED')
+    if (applied.length) {
+      items.push({ icon: 'clock', text: applied.length === 1 ? `Offer application waiting for allotment` : `${applied.length} offer applications are waiting`, to: '/offers' })
+    }
+    ok(res, items)
+  }),
 )
 router.get('/news', (req, res) => {
   const symbol = req.query?.symbol

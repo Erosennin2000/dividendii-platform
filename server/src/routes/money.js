@@ -5,7 +5,7 @@
 // attempt so a customer tapping twice cannot pay twice.
 
 import { Router } from 'express'
-import { wallets, fundingSources, deposits, withdrawals, investors } from '../bluum/api.js'
+import { wallets, fundingSources, deposits, withdrawals, investors, conversions } from '../bluum/api.js'
 import { newIdempotencyKey, bluumMode } from '../bluum/client.js'
 import { route, badRequest } from '../errors.js'
 import { requireInvestor, idempotent, ok, logAction } from '../middleware.js'
@@ -56,6 +56,33 @@ router.get(
       limit: req.query?.limit || 50,
     })
     ok(res, result.data || [])
+  }),
+)
+
+// ---------------------------------------------------------------------------
+// Converting between wallets. Sample only until Bluum or a partner offers it.
+// ---------------------------------------------------------------------------
+function conversionBody(body) {
+  if (bluumMode() !== 'mock') throw badRequest('Converting between wallets is not available yet.')
+  const { from, to, amount } = body || {}
+  if (!CURRENCIES.includes(from) || !CURRENCIES.includes(to) || from === to) throw badRequest('Choose two different wallets.')
+  if (!(Number(amount) > 0)) throw badRequest('Enter how much you want to convert.')
+  return { from, to, amount: String(amount) }
+}
+router.post(
+  '/conversions/quote',
+  requireInvestor,
+  route(async (req, res) => ok(res, await conversions.quote(req.user.investor_id, conversionBody(req.body)))),
+)
+router.post(
+  '/conversions',
+  requireInvestor,
+  idempotent('conversions.create'),
+  route(async (req, res) => {
+    const body = conversionBody(req.body)
+    const result = await conversions.create(req.user.investor_id, body, req.idempotencyKey || newIdempotencyKey())
+    logAction(req, 'conversion.created', `${result.id} ${body.from} to ${body.to} ${body.amount}`)
+    ok(res, result)
   }),
 )
 

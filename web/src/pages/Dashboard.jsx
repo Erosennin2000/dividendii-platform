@@ -7,7 +7,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { api, formatMoney, formatPrice, formatQuantity, formatShort, signed, signedPct, tone } from '../api.js'
+import { api, formatDateTime, formatMoney, formatPrice, formatQuantity, formatShort, signed, signedPct, tone, txLabel, txTime } from '../api.js'
 import { useLoad, useSession } from '../session.jsx'
 import { Card, Empty, ErrorNote, Loading, Notice, PageHead, Ranges, StatusPill } from '../components/ui.jsx'
 import { Donut, Icon, LineChart } from '../components/charts.jsx'
@@ -27,6 +27,8 @@ export default function Dashboard() {
   const wallets = useLoad(() => api.money.wallets())
   const positions = useLoad(() => api.trade.positions())
   const attention = useLoad(() => api.extras.attention())
+  const baskets = useLoad(() => api.portfolios.holdings())
+  const tx = useLoad(() => api.money.transactions())
   const day = useLoad(() => Promise.all(ACCOUNTS.map((a) => api.extras.history(a.currency, '1D'))), [])
   const history = useLoad(() => api.extras.history(currency, range === 'All' ? 'ALL' : range), [currency, range])
 
@@ -39,13 +41,14 @@ export default function Dashboard() {
     for (const a of ACCOUNTS) {
       const w = (wallets.data || []).find((x) => x.currency === a.currency)
       const held = (positions.data || []).filter((p) => p.currency === a.currency)
-      const invested = held.reduce((s, p) => s + Number(p.market_value || 0), 0)
+      const inBaskets = (baskets.data || []).filter((h) => h.currency === a.currency).reduce((s, h) => s + Number(h.market_value || 0), 0)
+      const invested = held.reduce((s, p) => s + Number(p.market_value || 0), 0) + inBaskets
       const cash = Number(w?.available_balance || 0)
       const reserved = Number(w?.reserved_balance || 0)
-      out[a.currency] = { held, invested, cash, reserved, total: invested + cash + reserved }
+      out[a.currency] = { held, inBaskets, invested, cash, reserved, total: invested + cash + reserved }
     }
     return out
-  }, [wallets.data, positions.data])
+  }, [wallets.data, positions.data, baskets.data])
 
   const sel = byCurrency[currency]
   const acct = ACCOUNTS.find((a) => a.currency === currency)
@@ -62,8 +65,9 @@ export default function Dashboard() {
     return [
       ...top,
       ...(rest > 0 ? [{ label: 'Other', value: rest }] : []),
+      ...(sel.inBaskets > 0 ? [{ label: 'Portfolios', value: sel.inBaskets }] : []),
       { label: 'Cash', value: sel.cash },
-      ...(sel.reserved > 0 ? [{ label: 'Offers on hold', value: sel.reserved }] : []),
+      ...(sel.reserved > 0 ? [{ label: 'On hold', value: sel.reserved }] : []),
     ].filter((p) => p.value > 0)
   }, [sel])
 
@@ -110,7 +114,7 @@ export default function Dashboard() {
               aria-pressed={on}
             >
               <div className="lab">{a.label}</div>
-              <div className="big">{loading ? '—' : formatMoney(t.total, a.currency, { decimals: 0 })}</div>
+              <div className="big">{loading ? '—' : formatMoney(t.total, a.currency)}</div>
               <div className={`sub ${tone(d?.change_pct)}`}>
                 {d ? `${signedPct(d.change_pct)} today · ${signed(d.change, a.currency, { decimals: 0 })}` : ' '}
               </div>
@@ -126,7 +130,7 @@ export default function Dashboard() {
               <h2>{acct.word} account value</h2>
               <Ranges value={range} onChange={setRange} />
             </div>
-            <div className="bignum" style={{ marginTop: 12 }}>{loading ? '—' : formatMoney(sel.total, currency, { decimals: 0 })}</div>
+            <div className="bignum" style={{ marginTop: 12 }}>{loading ? '—' : formatMoney(sel.total, currency)}</div>
             {h && (
               <div className={`small ${tone(h.change)}`} style={{ marginBottom: 6 }}>
                 {signed(h.change, currency, { decimals: 0 })} ({signedPct(h.change_pct, 1)}) {rangeWords[range]}
@@ -185,11 +189,32 @@ export default function Dashboard() {
                         </td>
                         <td className="num">{formatQuantity(p.quantity)}</td>
                         <td className="num">{p.current_price ? formatPrice(p.current_price) : '—'}</td>
-                        <td className="num"><strong>{p.market_value ? formatMoney(p.market_value, p.currency, { decimals: 0 }) : '—'}</strong></td>
+                        <td className="num"><strong>{p.market_value ? formatMoney(p.market_value, p.currency) : '—'}</strong></td>
                         <td className={`num ${tone(r?.change_pct)}`}>{r ? signedPct(r.change_pct) : '—'}</td>
                       </tr>
                     )
                   })}
+                </tbody>
+              </table>
+            )}
+          </Card>
+
+          <Card title="Recent activity" flush action={<Link to="/money/transactions" className="small" style={{ fontWeight: 600 }}>See all</Link>}>
+            {tx.loading ? (
+              <div className="card-body"><Loading rows={3} /></div>
+            ) : !(tx.data || []).length ? (
+              <Empty title="Nothing yet">Deposits, trades and withdrawals show up here.</Empty>
+            ) : (
+              <table>
+                <thead><tr><th>What</th><th>Date</th><th className="num">Amount</th></tr></thead>
+                <tbody>
+                  {tx.data.slice(0, 5).map((t) => (
+                    <tr key={t.id}>
+                      <td><strong>{txLabel(t)}</strong></td>
+                      <td className="small muted">{formatDateTime(txTime(t))}</td>
+                      <td className={`num ${Number(t.amount) >= 0 ? 'up' : ''}`}>{signed(t.amount, t.currency)}</td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             )}

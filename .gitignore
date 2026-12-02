@@ -12,3 +12,5 @@ dist/
 *.log
 .DS_Store
 web/test/screenshots/
+node_modules
+dist

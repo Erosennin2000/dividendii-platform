@@ -26,15 +26,20 @@ export default function Portfolio() {
   const history = useLoad(() => api.extras.history(currency, range === 'All' ? 'ALL' : range), [currency, range])
   const income = useLoad(() => api.extras.income(currency), [currency])
   const upcoming = useLoad(() => api.extras.upcoming())
+  const baskets = useLoad(() => api.portfolios.holdings())
   const held = useMemo(() => (positions.data || []).filter((p) => p.currency === currency), [positions.data, currency])
   const symbols = held.map((p) => p.symbol)
   const rows = useLoad(() => (symbols.length ? api.extras.rows(symbols) : Promise.resolve({ data: [] })), [symbols.join(',')])
   const rowOf = (s) => (rows.data || []).find((r) => r.symbol === s)
 
   const w = (wallets.data || []).find((x) => x.currency === currency)
-  const invested = held.reduce((s, p) => s + Number(p.market_value || 0), 0)
-  const cost = held.reduce((s, p) => s + Number(p.total_cost_basis || 0), 0)
-  const gain = held.reduce((s, p) => s + Number(p.unrealized_pl || 0), 0)
+  // Ready-made portfolios count too: the money is invested, not gone.
+  const mine = (baskets.data || []).filter((h) => h.currency === currency)
+  const inBaskets = mine.reduce((s, h) => s + Number(h.market_value || 0), 0)
+  const basketCost = mine.reduce((s, h) => s + Number(h.total_cost_basis || 0), 0)
+  const invested = held.reduce((s, p) => s + Number(p.market_value || 0), 0) + inBaskets
+  const cost = held.reduce((s, p) => s + Number(p.total_cost_basis || 0), 0) + basketCost
+  const gain = held.reduce((s, p) => s + Number(p.unrealized_pl || 0), 0) + inBaskets - basketCost
   const cash = Number(w?.available_balance || 0)
   const reserved = Number(w?.reserved_balance || 0)
   const total = invested + cash + reserved
@@ -57,12 +62,12 @@ export default function Portfolio() {
       <div className="grid g3">
         <div className="tile">
           <div className="lab">{ACCOUNTS.find((a) => a.value === currency).word} portfolio</div>
-          <div className="big">{loading ? '—' : formatMoney(total, currency, { decimals: 0 })}</div>
+          <div className="big">{loading ? '—' : formatMoney(total, currency)}</div>
           {h && <div className={`sub ${tone(h.change)}`}>{signed(h.change, currency, { decimals: 0 })} over {range === 'All' ? 'all time' : range.replace('M', ' months').replace('Y', ' year').replace('W', ' week').replace('D', ' day')}</div>}
         </div>
         <div className="tile">
           <div className="lab">Total gain</div>
-          <div className={`big ${tone(gain)}`}>{loading ? '—' : signed(gain, currency, { decimals: 0 })}</div>
+          <div className={`big ${tone(gain)}`}>{loading ? '—' : signed(gain, currency)}</div>
           <div className={`sub ${tone(gain)}`}>{cost ? `${signedPct((gain / cost) * 100, 1)} on what you put in` : ' '}</div>
         </div>
         <div className="tile">
@@ -103,7 +108,7 @@ export default function Portfolio() {
 
           {tab === 'allocation' && (
             <Card title="Allocation">
-              <Donut centre={formatShort(total, currency)} parts={[{ label: 'Shares', value: shares }, { label: 'Bonds', value: bonds }, { label: 'Cash', value: cash }, { label: 'Offers on hold', value: reserved }].filter((p) => p.value > 0)} />
+              <Donut centre={formatShort(total, currency)} parts={[{ label: 'Shares', value: shares }, { label: 'Bonds', value: bonds }, { label: 'Portfolios', value: inBaskets }, { label: 'Cash', value: cash }, { label: 'On hold', value: reserved }].filter((p) => p.value > 0)} />
             </Card>
           )}
 
@@ -128,9 +133,9 @@ export default function Portfolio() {
                           <td><strong>{p.symbol}</strong><div className="xs muted">{r?.name || (isBond ? 'Bond' : '')}</div></td>
                           <td className="num">{formatQuantity(p.quantity)}</td>
                           <td className="num">{p.current_price ? formatPrice(p.current_price) : '—'}</td>
-                          <td className="num"><strong>{formatMoney(p.market_value, p.currency, { decimals: 0 })}</strong></td>
+                          <td className="num"><strong>{formatMoney(p.market_value, p.currency)}</strong></td>
                           <td className={`num ${tone(r?.change_pct)}`}>{r ? signedPct(r.change_pct) : '—'}</td>
-                          <td className={`num ${tone(p.unrealized_pl)}`}>{signed(p.unrealized_pl, p.currency, { decimals: 0 })}<div className="xs">{signedPct(pct, 1)}</div></td>
+                          <td className={`num ${tone(p.unrealized_pl)}`}>{signed(p.unrealized_pl, p.currency)}<div className="xs">{signedPct(pct, 1)}</div></td>
                         </tr>
                       )
                     })}
@@ -139,13 +144,31 @@ export default function Portfolio() {
               )}
             </Card>
           )}
+
+          {tab !== 'allocation' && mine.length > 0 && (
+            <Card title="Ready-made portfolios" flush>
+              <table>
+                <thead><tr><th>Portfolio</th><th className="num">Units</th><th className="num">Value</th><th className="num">Total gain</th></tr></thead>
+                <tbody>
+                  {mine.map((h) => (
+                    <tr key={h.id} className="clickable" onClick={() => navigate('/collections')}>
+                      <td><strong>{h.name}</strong></td>
+                      <td className="num">{formatQuantity(h.units)}</td>
+                      <td className="num"><strong>{formatMoney(h.market_value, h.currency)}</strong></td>
+                      <td className={`num ${tone(Number(h.market_value) - Number(h.total_cost_basis))}`}>{signed(Number(h.market_value) - Number(h.total_cost_basis), h.currency)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </Card>
+          )}
         </div>
 
         <div className="stack">
           {tab !== 'allocation' && (
             <Card title="By type">
               {loading ? <Loading rows={3} /> : total > 0 ? (
-                <Donut size={150} centre={formatShort(total, currency)} parts={[{ label: 'Shares', value: shares }, { label: 'Bonds', value: bonds }, { label: 'Cash', value: cash }, { label: 'Offers on hold', value: reserved }].filter((p) => p.value > 0)} />
+                <Donut size={150} centre={formatShort(total, currency)} parts={[{ label: 'Shares', value: shares }, { label: 'Bonds', value: bonds }, { label: 'Portfolios', value: inBaskets }, { label: 'Cash', value: cash }, { label: 'On hold', value: reserved }].filter((p) => p.value > 0)} />
               ) : <p className="small muted">Nothing yet.</p>}
             </Card>
           )}

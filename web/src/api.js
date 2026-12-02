@@ -81,6 +81,8 @@ export const api = {
     withdraw: (details, key) => post('/money/withdrawals', details, { idempotencyKey: key }),
     withdrawals: () => get('/money/withdrawals'),
     cancelWithdrawal: (id) => post(`/money/withdrawals/${id}/cancel`, {}),
+    quoteConversion: (details) => post('/money/conversions/quote', details),
+    convert: (details, key) => post('/money/conversions', details, { idempotencyKey: key }),
   },
 
   market: {
@@ -264,3 +266,18 @@ export const formatDateTime = (iso) =>
         minute: '2-digit',
       })
     : '—'
+
+// One set of words for money movements, used wherever activity is listed.
+export const txLabel = (t) => {
+  const type = String(t.type || '')
+  if (type === 'deposit') return 'Money added'
+  if (type === 'withdrawal') return 'Withdrawal'
+  if (type === 'withdrawal_cancelled') return 'Withdrawal cancelled'
+  if (type === 'buy') return `Bought ${t.symbol || ''}`.trim()
+  if (type === 'sell') return `Sold ${t.symbol || ''}`.trim()
+  if (type === 'offering_application') return 'Held for offer'
+  if (type === 'offering_release') return 'Released from offer'
+  if (type === 'ptf_buy') return 'Bought a portfolio'
+  if (type === 'conversion') return 'Converted money'
+  return t.description || type.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase())
+}

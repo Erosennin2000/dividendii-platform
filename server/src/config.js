@@ -134,7 +134,7 @@ export const MARKETS = {
     name: 'Kenya',
     currency: 'KES',
     venue: 'XNAI',
-    hours: 'Not documented by Bluum. Confirm before launch.',
+    hours: '09:30 to 15:00 East Africa Time',
     extendedHours: false,
     hoursConfirmed: false,
   },

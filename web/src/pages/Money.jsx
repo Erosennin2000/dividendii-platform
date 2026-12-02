@@ -5,6 +5,7 @@
 // deadline.
 
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { api, formatMoney, formatDate, formatDateTime, newKey } from '../api.js'
 import { useLoad, useSession } from '../session.jsx'
 import { Card, Loading, Empty, Notice, ErrorNote, Field, Segmented, StatusPill, Modal } from '../components/ui.jsx'
@@ -16,7 +17,7 @@ const CURRENCIES = [
 ]
 
 const METHODS = [
-  { value: 'manual_bank_transfer', label: 'Bank transfer', note: 'You send money from your bank using a reference code.' },
+  { value: 'manual_bank_transfer', label: 'Bank transfer', note: 'You send money from your bank using a reference code.', outNote: 'Sent to your bank account. Usually arrives within one banking day.' },
   { value: 'ach', label: 'Direct debit', note: 'We take it from a US bank account you have connected.' },
   { value: 'card', label: 'Card', note: 'Pay by debit or credit card.' },
   { value: 'wire', label: 'Wire transfer', note: 'A US bank wire, using the details we give you.' },
@@ -54,6 +55,7 @@ export function AddMoney({ sources, deposits, onDone, isSampleData }) {
   const [created, setCreated] = useState(null)
 
   const allowed = METHODS.filter((m) => (DEPOSIT_METHODS[currency] || []).includes(m.value))
+  const waiting = (deposits.data || []).filter((d) => ['pending', 'processing', 'awaiting_funds', 'created'].includes(d.status))
   const chosen = METHODS.find((m) => m.value === method)
   function changeCurrency(c) {
     setCurrency(c)
@@ -137,7 +139,7 @@ export function AddMoney({ sources, deposits, onDone, isSampleData }) {
                   </option>
                 ))}
               </select>
-              {!usable.length && <span className="hint">Add a bank account first, under Bank accounts.</span>}
+              {!usable.length && <span className="hint">You have no {currency} account saved. <Link to="/money/accounts">Add a bank account</Link>.</span>}
             </Field>
           )}
 
@@ -154,12 +156,12 @@ export function AddMoney({ sources, deposits, onDone, isSampleData }) {
           <div className="card-body">
             <Loading rows={3} />
           </div>
-        ) : !(deposits.data || []).length ? (
-          <Empty title="Nothing pending">Deposits appear here while they are on their way.</Empty>
+        ) : !waiting.length ? (
+          <Empty title="Nothing pending">Deposits appear here while they are on their way. Finished ones are in your transactions.</Empty>
         ) : (
           <table>
             <tbody>
-              {deposits.data.slice(0, 8).map((d) => (
+              {waiting.slice(0, 8).map((d) => (
                 <tr key={d.id}>
                   <td>
                     <strong>{formatMoney(d.amount, d.currency)}</strong>
@@ -351,7 +353,7 @@ export function Withdraw({ sources, wallets, onDone }) {
             <input type="number" min="0" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} required />
           </Field>
 
-          <Field label="How it is sent" hint={METHODS.find((m) => m.value === method)?.note}>
+          <Field label="How it is sent" hint={METHODS.find((m) => m.value === method)?.outNote}>
             <select value={method} onChange={(e) => setMethod(e.target.value)} required>
               {allowed.map((m) => (
                 <option key={m.value} value={m.value}>
@@ -370,7 +372,7 @@ export function Withdraw({ sources, wallets, onDone }) {
                 </option>
               ))}
             </select>
-            {!usable.length && <span className="hint">Add a bank account first, under Bank accounts.</span>}
+            {!usable.length && <span className="hint">You have no {currency} account saved. <Link to="/money/accounts">Add a bank account</Link>.</span>}
           </Field>
 
           <ErrorNote error={error} />

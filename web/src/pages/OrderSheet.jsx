@@ -5,7 +5,7 @@
 // Every figure on the review step is the estimate Bluum returned for exactly
 // what will be sent, so the total on screen is the total that is charged.
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api, formatMoney, formatPrice, formatQuantity, newKey, signed, signedPct } from '../api.js'
 import { useLoad, useSession } from '../session.jsx'
@@ -36,6 +36,8 @@ export default function OrderSheet() {
   const [placing, setPlacing] = useState(false)
   const [error, setError] = useState(null)
   const [placed, setPlaced] = useState(null)
+  // The quick order box already asked "review", so go straight there once.
+  const jumpToReview = useRef(params.get('review') === '1')
 
   const dAmount = useDebounced(amount)
   const dQty = useDebounced(quantity)
@@ -76,6 +78,20 @@ export default function OrderSheet() {
       .catch((e) => live && (setEstimate(null), setEstimateError(e)))
     return () => { live = false }
   }, [body, a]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The estimate on screen must belong to what is typed now.
+  const upToDate = dAmount === amount && dQty === quantity && dLimit === limitPrice
+  const typed = mode === 'amount' ? amount : quantity
+  const inputProblem = typed !== '' && !(Number(typed) > 0) ? 'Enter a number greater than zero.' : null
+  const problem = inputProblem || estimate?.problem || estimateError?.message || null
+  const ready = Boolean(estimate && upToDate && !problem && canTrade)
+
+  useEffect(() => {
+    if (jumpToReview.current && ready) {
+      jumpToReview.current = false
+      setStep(2)
+    }
+  }, [ready])
 
   if (asset.loading && !a) return <Loading rows={6} />
   if (asset.error && !a) return <ErrorNote error={asset.error} onRetry={asset.reload} />
@@ -150,7 +166,7 @@ export default function OrderSheet() {
               ) : (
                 <Field
                   label={side === 'sell' ? 'Shares to sell' : 'Number of shares'}
-                  hint={side === 'sell' ? `You can sell up to ${formatQuantity(settled)} settled shares.` : trading.min_order_size ? `Smallest order: ${trading.min_order_size}` : undefined}
+                  hint={side === 'sell' ? `You can sell up to ${formatQuantity(settled)} settled shares.` : a.fractionable ? 'You can buy part of a share.' : 'Whole shares only.'}
                 >
                   <input type="number" min="0" step={a.fractionable ? '0.000001' : '1'} max={side === 'sell' ? settled || undefined : undefined} value={quantity} onChange={(e) => setQuantity(e.target.value)} placeholder="0" autoFocus />
                 </Field>
@@ -164,13 +180,14 @@ export default function OrderSheet() {
 
               <KV k="Price now" v={formatMoney(price, a.currency)} />
               {estShares !== null && <KV k="Estimated shares" v={`${estShares.toLocaleString(undefined, { maximumFractionDigits: 4 })} shares`} />}
-              {estimate && <KV k={`Fee (Dividendii and exchange)`} v={formatMoney(estimate.fee, a.currency)} />}
-              {estimateError && <div className="mt-sm"><Notice kind="warn">{estimateError.message}</Notice></div>}
+              {estimate && !problem && <KV k={`Fee (Dividendii and exchange)`} v={formatMoney(estimate.fee, a.currency)} />}
+              {problem && <div className="mt-sm"><Notice kind="warn">{problem}</Notice></div>}
+              {asset.data?.market?.open === false && <div className="mt-sm"><Notice kind="info" title="The market is closed">Your order will wait and go when the market opens ({asset.data.market.hours}).</Notice></div>}
 
               <p className="xs muted" style={{ margin: '10px 0 14px' }}>
                 {type === 'market' ? 'A market order buys at the best price available. The final price can differ slightly from the one shown.' : 'A limit order only runs at your price or better.'}
               </p>
-              <button className="btn btn-primary btn-block" disabled={!estimate || !canTrade} onClick={() => setStep(2)}>Review order</button>
+              <button className="btn btn-primary btn-block" disabled={!ready} onClick={() => setStep(2)}>Review order</button>
             </Card>
           )}
 
@@ -179,6 +196,7 @@ export default function OrderSheet() {
               <h2 style={{ marginBottom: 8 }}>Review your order</h2>
               <KV k={`You are ${side === 'buy' ? 'buying' : 'selling'}`} v={`${symbol} · ${a.name}`} />
               <KV k="Order type" v={type === 'market' ? 'Market order' : `Limit at ${formatMoney(limitPrice, a.currency)}`} />
+              <KV k={type === 'limit' ? 'Your price per share' : 'Price per share'} v={formatMoney(estimate.estimated_unit_price || price, a.currency)} />
               <KV k="Amount" v={formatMoney(estimate.order_value, a.currency)} />
               <KV k="Fee" v={formatMoney(estimate.fee, a.currency)} />
               <KV k="Estimated shares" v={formatQuantity(estimate.quantity)} />
@@ -187,9 +205,11 @@ export default function OrderSheet() {
                 <span className="num">{formatMoney(estimate.estimated_total, a.currency)}</span>
               </div>
               <p className="xs muted" style={{ margin: '10px 0 14px' }}>Prices move. If the price changes a lot before your order runs, we will stop and ask you again.</p>
+              {estimate.problem && <div style={{ marginBottom: 12 }}><Notice kind="warn">{estimate.problem}</Notice></div>}
+              {asset.data?.market?.open === false && <div style={{ marginBottom: 12 }}><Notice kind="info" title="The market is closed">This order will not fill now. It waits until the market opens.</Notice></div>}
               <ErrorNote error={error} />
               <div className="stack-sm">
-                <button className="btn btn-primary btn-block" disabled={placing} onClick={place}>{placing ? 'Placing…' : `Confirm and ${side}`}</button>
+                <button className="btn btn-primary btn-block" disabled={placing || Boolean(estimate.problem)} onClick={place}>{placing ? 'Placing…' : `Confirm and ${side}`}</button>
                 <button className="btn btn-outline btn-block" disabled={placing} onClick={() => setStep(1)}>Back</button>
               </div>
             </Card>
@@ -201,7 +221,7 @@ export default function OrderSheet() {
                 <div className="check-circle"><Icon name="check" size={30} /></div>
                 <h2 style={{ fontSize: 22 }}>{placed.status === 'filled' ? 'Order filled' : 'Order accepted'}</h2>
                 <p className="muted" style={{ margin: '8px 0 18px' }}>
-                  {placed.status === 'filled' ? 'It filled straight away.' : 'We will tell you in the app and by email when it fills.'}
+                  {placed.status === 'filled' ? 'It filled straight away.' : placed.queued ? 'The market is closed. Your order is waiting and will go when it opens.' : 'We will tell you in the app and by email when it fills.'}
                 </p>
                 <div className="wrap" style={{ justifyContent: 'center' }}>
                   <Link className="btn btn-primary" to={`/orders/${placed.id}`}>View order</Link>

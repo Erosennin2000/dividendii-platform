@@ -46,7 +46,14 @@ export default function Asset() {
   // The first load replaces the page; a later refresh keeps what is on
   // screen so a half-typed order is not thrown away.
   if (asset.loading && !asset.data) return <Loading rows={6} />
-  if (asset.error && !asset.data) return <ErrorNote error={asset.error} onRetry={asset.reload} />
+  if (asset.error && !asset.data) {
+    return (
+      <div className="stack">
+        <Link to="/markets" className="crumb">← Back to Markets</Link>
+        <ErrorNote error={asset.error} onRetry={asset.reload} />
+      </div>
+    )
+  }
 
   const { asset: a, quote, market, trading } = asset.data
   const holding = (positions.data || []).find((p) => p.symbol === a.symbol)
@@ -92,7 +99,9 @@ export default function Asset() {
                 {market && (
                   <div className="xs">
                     {market.hours}
-                    {!market.hours_confirmed && ' (not confirmed by Bluum)'}
+                    {!market.hours_confirmed && ' (to be confirmed)'}
+                    <div>{market.open ? 'Open now' : 'Closed now'}</div>
+                    {market.extended_hours && <div>Extended hours (before the open and after the close) are not available here yet.</div>}
                   </div>
                 )}
                 {a.tradable === false && <Pill kind="bad">Not trading</Pill>}
@@ -146,7 +155,7 @@ export default function Asset() {
 
           <Card title={`About ${a.name}`}>
             <p>
-              {market?.name ? `Listed on ${market.name}.` : ''}{' '}
+              {market?.name ? `Listed in ${market.name === 'United States' ? 'the United States' : market.name}.` : ''}{' '}
               {holding ? `You own ${formatQuantity(holding.quantity)} ${a.class === 'etf' ? 'units' : 'shares'} worth ${formatMoney(holding.market_value, a.currency, { decimals: 0 })}.` : 'You do not own this yet.'}
             </p>
             {(news.data || []).length > 0 && (
@@ -161,7 +170,7 @@ export default function Asset() {
         </div>
 
         <div className="stack">
-          <Ticket asset={a} price={price} trading={trading} holding={holding} wallet={wallet} onReview={(q) => navigate(`/order/${a.symbol}?${q}`)} />
+          <Ticket asset={a} market={market} price={price} trading={trading} holding={holding} wallet={wallet} onReview={(q) => navigate(`/order/${a.symbol}?${q}`)} />
 
           {holding && (
             <Card title="Your position">
@@ -197,25 +206,28 @@ export default function Asset() {
   )
 }
 
-function Ticket({ asset, price, trading, holding, wallet, onReview }) {
+function Ticket({ asset, market, price, trading, holding, wallet, onReview }) {
   const { canTrade, stage } = useSession()
   const [side, setSide] = useState(new URLSearchParams(window.location.search).get('side') === 'sell' ? 'sell' : 'buy')
   const byAmount = side === 'buy' && trading.can_buy_by_amount
   const [value, setValue] = useState('')
   const dv = useDebounced(value)
   const [est, setEst] = useState(null)
+  const [estError, setEstError] = useState(null)
 
   useEffect(() => {
+    setEstError(null)
     if (!(Number(dv) > 0)) return setEst(null)
     let live = true
     const body = { symbol: asset.symbol, side, type: 'market', time_in_force: 'day' }
     if (byAmount) body.notional = dv
     else body.quantity = dv
-    api.trade.estimate(body).then((r) => live && setEst(r.data)).catch(() => live && setEst(null))
+    api.trade.estimate(body).then((r) => live && setEst(r.data)).catch((e) => live && (setEst(null), setEstError(e)))
     return () => { live = false }
   }, [dv, side, byAmount, asset.symbol])
 
   const estShares = byAmount && Number(value) > 0 && price ? Number(value) / price : null
+  const problem = value !== '' && !(Number(value) > 0) ? 'Enter a number greater than zero.' : dv === value ? est?.problem || estError?.message : null
 
   return (
     <Card>
@@ -240,9 +252,11 @@ function Ticket({ asset, price, trading, holding, wallet, onReview }) {
       {estShares !== null && <KV k="Estimated shares" v={`${estShares.toLocaleString(undefined, { maximumFractionDigits: 4 })} shares`} />}
       {est && <KV k="Fee" v={formatMoney(est.fee, asset.currency)} />}
       <p className="xs muted" style={{ margin: '8px 0 12px' }}>A market order buys at the best price available. The final price can differ slightly from the one shown.</p>
+      {problem && <div style={{ marginBottom: 10 }}><Notice kind="warn">{problem}</Notice></div>}
+      {market?.open === false && <p className="xs muted" style={{ marginBottom: 10 }}>The market is closed. An order now waits until it opens.</p>}
       <button
         className="btn btn-primary btn-block"
-        disabled={!(Number(value) > 0) || !canTrade}
+        disabled={!(Number(value) > 0) || !canTrade || !est || dv !== value || Boolean(problem)}
         onClick={() => onReview(`side=${side}&${byAmount ? 'amount' : 'qty'}=${encodeURIComponent(value)}`)}
       >
         Review order

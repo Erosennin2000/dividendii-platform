@@ -3,7 +3,7 @@
 
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { api, formatDateTime, formatMoney, formatQuantity, signed, txTime } from '../api.js'
+import { api, formatDateTime, formatMoney, formatPrice, formatQuantity, signed, txLabel, txTime } from '../api.js'
 import { useLoad, useSession } from '../session.jsx'
 import { Card, Empty, ErrorNote, KV, Loading, PageHead, StatusPill, Tabs } from '../components/ui.jsx'
 
@@ -16,6 +16,9 @@ export const orderSize = (o) =>
     : o.notional
       ? formatMoney(o.notional, o.currency, { decimals: 0 })
       : `${formatQuantity(o.quantity)} sh`
+
+// What the order filled at, or the price asked for while it waits.
+const orderPrice = (o) => (o.average_price || o.limit_price ? formatPrice(o.average_price || o.limit_price) : 'Market')
 
 export default function Orders() {
   const { isSampleData } = useSession()
@@ -61,7 +64,7 @@ export default function Orders() {
             ) : (
               <table>
                 <thead>
-                  <tr><th>Order</th><th>Side</th><th>Type</th><th className="num">Size</th><th>Status</th><th>Placed</th></tr>
+                  <tr><th>Order</th><th>Side</th><th>Type</th><th className="num">Size</th><th className="num">Price</th><th>Status</th><th>Placed</th></tr>
                 </thead>
                 <tbody>
                   {rows.map((o) => (
@@ -70,6 +73,7 @@ export default function Orders() {
                       <td>{o.side === 'buy' ? 'Buy' : 'Sell'}</td>
                       <td>{o.type === 'limit' ? `Limit${o.limit_price ? ` ${o.limit_price}` : ''}` : 'Market'}</td>
                       <td className="num">{orderSize(o)}</td>
+                      <td className="num">{orderPrice(o)}</td>
                       <td><StatusPill status={o.status} /></td>
                       <td className="small muted">{formatDateTime(o.created_at)}</td>
                     </tr>
@@ -88,8 +92,8 @@ export default function Orders() {
               <KV k="Amount" v={sel.order_value ? formatMoney(sel.order_value, sel.currency) : '—'} />
               <KV k="Fee" v={sel.fee ? formatMoney(sel.fee, sel.currency) : '—'} />
               <div className="wrap mt">
-                {OPEN.includes(sel.status) && <button className="btn btn-danger btn-sm" disabled={busy} onClick={() => act(api.trade.cancel, sel.id)}>Cancel order</button>}
-                {OPEN.includes(sel.status) && isSampleData && <button className="btn btn-quiet btn-sm" disabled={busy} onClick={() => act(api.trade.simulateFill, sel.id)}>Fill it (sandbox)</button>}
+                {['pending', 'partial'].includes(sel.status) && <button className="btn btn-danger btn-sm" disabled={busy} onClick={() => act(api.trade.cancel, sel.id)}>Cancel order</button>}
+                {['pending', 'partial'].includes(sel.status) && isSampleData && <button className="btn btn-quiet btn-sm" disabled={busy} onClick={() => act(api.trade.simulateFill, sel.id)}>Fill it (sandbox)</button>}
                 <button className="btn btn-outline btn-sm" onClick={() => navigate(`/orders/${sel.id}`)}>Open order</button>
               </div>
             </Card>
@@ -98,10 +102,10 @@ export default function Orders() {
             {tx.loading ? <Loading rows={3} /> : (tx.data || []).slice(0, 4).map((t) => (
               <div className="list-row" key={t.id}>
                 <div className="grow">
-                  <div style={{ fontWeight: 600, color: 'var(--ink)' }}>{t.description || t.type}</div>
+                  <div style={{ fontWeight: 600, color: 'var(--ink)' }}>{txLabel(t)}</div>
                   <div className="xs muted">{formatDateTime(txTime(t))}</div>
                 </div>
-                <span className={`num ${Number(t.amount) >= 0 ? 'up' : 'dn'}`}>{signed(t.amount, t.currency, { decimals: 0 })}</span>
+                <span className={`num ${Number(t.amount) >= 0 ? 'up' : 'dn'}`}>{signed(t.amount, t.currency)}</span>
               </div>
             ))}
             {!tx.loading && !(tx.data || []).length && <p className="small muted">Nothing yet.</p>}

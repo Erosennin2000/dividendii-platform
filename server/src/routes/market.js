@@ -9,6 +9,7 @@ import { assets, markets, news } from '../bluum/api.js'
 import { route, badRequest } from '../errors.js'
 import { ok } from '../middleware.js'
 import { activeMarkets, MARKETS, config } from '../config.js'
+import { isMarketOpen } from '../market-hours.js'
 
 const router = Router()
 
@@ -63,6 +64,7 @@ router.get(
             hours_confirmed: market.hoursConfirmed,
             extended_hours: market.extendedHours,
             currency: market.currency,
+            open: isMarketOpen(market.code),
           }
         : null,
       // What the order ticket is allowed to offer for this asset.

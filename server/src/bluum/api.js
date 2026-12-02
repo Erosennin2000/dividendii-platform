@@ -304,6 +304,16 @@ export const portfolios = {
 }
 
 // ---------------------------------------------------------------------------
+// Converting between wallets. Not in Bluum's documentation: the sample service
+// answers these, and the money route refuses them in live mode.
+// ---------------------------------------------------------------------------
+export const conversions = {
+  quote: (investorId, body) => call({ method: 'POST', path: `/investors/${inv(investorId)}/conversions/quote`, body }),
+  create: (investorId, body, idempotencyKey) =>
+    call({ method: 'POST', path: `/investors/${inv(investorId)}/conversions`, body, idempotencyKey }),
+}
+
+// ---------------------------------------------------------------------------
 // Webhooks. Register the URL once per environment.
 // ---------------------------------------------------------------------------
 export const webhooks = {

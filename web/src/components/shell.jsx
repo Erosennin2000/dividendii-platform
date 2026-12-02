@@ -88,6 +88,23 @@ function Topbar() {
   const [q, setQ] = useState('')
   const [open, setOpen] = useState(false)
   const ticker = useLoad(() => api.extras.ticker())
+  // Results appear while typing; Enter still opens the full search page.
+  const dq = useDebounced(q, 250)
+  const [hits, setHits] = useState([])
+  useEffect(() => {
+    let live = true
+    if (!dq.trim()) return setHits([])
+    api.extras
+      .search(dq.trim())
+      .then((r) => live && setHits([...(r.data?.assets || []), ...(r.data?.bonds || [])].slice(0, 6)))
+      .catch(() => live && setHits([]))
+    return () => { live = false }
+  }, [dq])
+  const pick = (a) => {
+    setQ('')
+    setHits([])
+    navigate(['bond', 'bill', 'note'].includes(a.class) ? `/bonds/${a.symbol}` : `/markets/${a.symbol}`)
+  }
   const menuRef = useRef(null)
 
   useEffect(() => {
@@ -107,6 +124,8 @@ function Topbar() {
   const submit = (e) => {
     e.preventDefault()
     if (q.trim()) navigate(`/search?q=${encodeURIComponent(q.trim())}`)
+    setQ('')
+    setHits([])
   }
 
   return (
@@ -115,6 +134,15 @@ function Topbar() {
         <form className="searchbox" onSubmit={submit} role="search">
           <Icon name="search" size={17} />
           <input type="text" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search a company or bond" aria-label="Search" />
+          {q.trim() && hits.length > 0 && (
+            <div className="watch-results">
+              {hits.map((a) => (
+                <button type="button" key={a.symbol} onClick={() => pick(a)}>
+                  <span><strong>{a.symbol}</strong> <span className="muted">{a.name}</span></span>
+                </button>
+              ))}
+            </div>
+          )}
         </form>
         <div className="mkt-status" aria-label="Market hours">
           {(ticker.data?.markets || []).map((m) => (
@@ -274,7 +302,8 @@ function QuickOrder() {
   const [side, setSide] = useState('buy')
   const [qty, setQty] = useState('100')
   const row = ui.watch.find((r) => r.symbol === ui.symbol)
-  const total = row ? Number(row.price) * (Number(qty) || 0) : 0
+  const total = row ? Number(row.price) * Math.max(Number(qty) || 0, 0) : 0
+  const qtyProblem = !(Number(qty) > 0) ? 'Enter a number greater than zero.' : Number(qty) > 100000000 ? 'That number is too large.' : null
 
   return (
     <div className="quick">
@@ -303,12 +332,12 @@ function QuickOrder() {
       </div>
       <button
         className="btn btn-primary btn-block"
-        disabled={!ui.symbol || !(Number(qty) > 0)}
-        onClick={() => navigate(`/order/${ui.symbol}?side=${side}&qty=${encodeURIComponent(qty)}`)}
+        disabled={!ui.symbol || Boolean(qtyProblem)}
+        onClick={() => navigate(`/order/${ui.symbol}?side=${side}&qty=${encodeURIComponent(qty)}&review=1`, { state: Date.now() })}
       >
         Review order
       </button>
-      <p className="fine">You see the full cost before you confirm.</p>
+      <p className="fine">{qtyProblem || 'You see the full cost before you confirm.'}</p>
     </div>
   )
 }

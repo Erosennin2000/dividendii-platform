@@ -66,6 +66,7 @@ const LOCAL_CODES = new Set([
   'timeout',
   'network',
   'mock_not_implemented',
+  'sample_notice', // a sentence the sample service wrote for the customer
 ])
 
 // Fall back on the HTTP status when the code is one we have not mapped.
