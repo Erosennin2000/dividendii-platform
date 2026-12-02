@@ -134,3 +134,12 @@ CREATE TABLE IF NOT EXISTS notices (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS notices_user_idx ON notices (user_id, created_at DESC);
+
+-- The sample Bluum's accounts, wallets, orders and so on, saved between
+-- requests. Used only when BLUUM_MODE=mock on a host that does not keep
+-- memory between requests (Vercel), so a demo behaves like a real account.
+CREATE TABLE IF NOT EXISTS mock_state (
+  id         TEXT PRIMARY KEY,
+  data       TEXT NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);

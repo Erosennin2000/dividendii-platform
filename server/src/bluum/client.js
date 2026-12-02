@@ -13,7 +13,8 @@
 import { randomUUID } from 'node:crypto'
 import { config } from '../config.js'
 import { BluumError } from '../errors.js'
-import { mockRequest } from './mock.js'
+import { mockRequest, snapshotMock, restoreMock } from './mock.js'
+import { mockState, usingPostgres } from '../db/index.js'
 
 const RETRY_STATUSES = new Set([429, 500, 502, 503, 504])
 const MAX_ATTEMPTS = 3
@@ -64,6 +65,27 @@ function buildUrl(path, query) {
   return url.toString()
 }
 
+// With a database, the sample Bluum's state is loaded before each request and
+// saved after it, one request at a time, so it survives a host that does not
+// keep memory between requests. Without one it stays in memory as before.
+let mockQueue = Promise.resolve()
+function runMock(args) {
+  if (!usingPostgres()) return Promise.resolve().then(() => mockRequest(args))
+  const run = async () => {
+    const loaded = await mockState.load()
+    if (loaded) restoreMock(loaded)
+    try {
+      return mockRequest(args)
+    } finally {
+      const now = snapshotMock()
+      if (now !== loaded) await mockState.save(now)
+    }
+  }
+  const result = mockQueue.then(run, run)
+  mockQueue = result.catch(() => {})
+  return result
+}
+
 /**
  * One call to Bluum.
  *
@@ -90,7 +112,7 @@ export async function bluumRequest({
   label,
 }) {
   if (config.bluum.mode === 'mock') {
-    return mockRequest({ method, path, query, body, formData, idempotencyKey })
+    return runMock({ method, path, query, body, formData, idempotencyKey })
   }
 
   const url = buildUrl(path, query)

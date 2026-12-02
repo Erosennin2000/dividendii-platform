@@ -59,6 +59,23 @@ export async function connect() {
   return { kind: 'memory' }
 }
 
+// Where the sample Bluum keeps its state between requests. Postgres only;
+// without a database the sample keeps it in memory as before.
+export const mockState = {
+  async load() {
+    if (!pool) return null
+    const rows = await q("SELECT data FROM mock_state WHERE id = 'bluum'")
+    return rows[0]?.data ?? null
+  },
+  async save(data) {
+    if (!pool) return
+    await q(
+      "INSERT INTO mock_state (id, data, updated_at) VALUES ('bluum', $1, now()) ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = now()",
+      [data],
+    )
+  },
+}
+
 export async function close() {
   if (pool) await pool.end()
 }

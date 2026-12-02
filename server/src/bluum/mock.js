@@ -1582,6 +1582,16 @@ on('GET', /^\/investors\/(inv_[^/]+)\/cash-management\/eligibility$/, () => {
 })
 
 // ---------------------------------------------------------------------------
+// Whole-state save and load, so a host that forgets memory between requests
+// (Vercel) can keep the sample accounts in the database instead.
+export function snapshotMock() {
+  return JSON.stringify(state, (_k, v) => (v instanceof Map ? { __map: [...v] } : v))
+}
+export function restoreMock(json) {
+  const saved = JSON.parse(json, (_k, v) => (v && typeof v === 'object' && Array.isArray(v.__map) ? new Map(v.__map) : v))
+  for (const key of Object.keys(state)) if (saved[key] !== undefined) state[key] = saved[key]
+}
+
 // The sample Bluum keeps its accounts in memory. On a host that restarts or
 // runs several copies (Vercel), or after switching from live to mock, our
 // database can remember an investor id the sample service has never heard of.
