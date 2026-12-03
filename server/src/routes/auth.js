@@ -26,6 +26,7 @@ router.post(
     const email = String(req.body?.email || '').trim().toLowerCase()
     if (!validEmail(email)) throw badRequest('Please enter a valid email address.')
 
+    if (String(req.body?.name || '').trim().length > 80) throw badRequest('That name is too long. Use 80 characters or fewer.')
     let user = await users.findByEmail(email)
     if (!user) {
       user = await users.create({

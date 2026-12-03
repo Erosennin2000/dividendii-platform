@@ -21,7 +21,9 @@ const BOND = ['bond', 'bill', 'note']
 
 export default function Dashboard() {
   const { user, stage, canTrade, isSampleData } = useSession()
-  const [currency, setCurrency] = useState('NGN')
+  const prefs = useLoad(() => api.extras.preferences())
+  const [picked, setCurrency] = useState(null)
+  const currency = picked || prefs.data?.home_currency || 'NGN'
   const [range, setRange] = useState('3M')
 
   const wallets = useLoad(() => api.money.wallets())
@@ -188,7 +190,7 @@ export default function Dashboard() {
                           </div>
                         </td>
                         <td className="num">{formatQuantity(p.quantity)}</td>
-                        <td className="num">{p.current_price ? formatPrice(p.current_price) : '—'}</td>
+                        <td className="num">{p.current_price ? `${formatPrice(p.current_price)}${isBond ? '%' : ''}` : '—'}</td>
                         <td className="num"><strong>{p.market_value ? formatMoney(p.market_value, p.currency) : '—'}</strong></td>
                         <td className={`num ${tone(r?.change_pct)}`}>{r ? signedPct(r.change_pct) : '—'}</td>
                       </tr>
@@ -247,7 +249,7 @@ export default function Dashboard() {
       </div>
 
       {isSampleData && (
-        <p className="xs muted">Sandbox: Bluum is not connected, so every price, holding and offer is invented. Add money on the Money page and it arrives at once.</p>
+        <p className="xs muted">Sample data: every price, holding and offer is invented. Add money on the Money page and it arrives at once.</p>
       )}
     </div>
   )

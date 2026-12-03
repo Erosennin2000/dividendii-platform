@@ -3,11 +3,15 @@
 // agreement exactly as Bluum words it, records the real time and device of
 // each click, and then hands the customer to the identity check.
 
-import { useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+import {
+  nameProblem, dateOfBirthProblem, phoneProblem, streetProblem, cityProblem, unitProblem,
+  stateProblem, postalProblem, taxIdProblem, emailProblem, textProblem,
+} from '../account-checks.js'
 import { api } from '../api.js'
 import { useSession } from '../session.jsx'
-import { Card, Field, ErrorNote, Notice, DisclosureList, StatusPill, Loading } from '../components/ui.jsx'
+import { Card, Field, FieldError, ErrorNote, Notice, DisclosureList, StatusPill, Loading } from '../components/ui.jsx'
 
 const COUNTRIES = [
   ['NG', 'Nigeria'], ['KE', 'Kenya'], ['GH', 'Ghana'], ['ZA', 'South Africa'], ['US', 'United States'],
@@ -60,13 +64,12 @@ const ACCOUNT_OPENING_STEPS = ['step_7_w8_certification', 'step_9_broker_agreeme
 
 const STEPS = ['About you', 'Address', 'Your finances', 'Affiliations', 'Agreements', 'Identity']
 
-const rangeValue = (r) => (r ? `${r.min}-${r.max}` : '')
 const rangeFrom = (v) => {
   const [min, max] = v.split('-')
   return min === undefined || max === undefined ? undefined : { min, max }
 }
 
-function YesNo({ label, value, onChange, hint }) {
+function YesNo({ label, value, onChange, hint, problem }) {
   return (
     <fieldset className="field" style={{ border: 0, padding: 0, margin: '0 0 14px' }}>
       <legend style={{ marginBottom: 6 }}>{label}</legend>
@@ -79,6 +82,7 @@ function YesNo({ label, value, onChange, hint }) {
           <input type="radio" checked={value === false} onChange={() => onChange(false)} required /> <span>No</span>
         </label>
       </div>
+      <FieldError>{problem}</FieldError>
     </fieldset>
   )
 }
@@ -87,7 +91,14 @@ export default function Onboarding() {
   const { user, account, refresh, stage } = useSession()
   const navigate = useNavigate()
 
-  const [step, setStep] = useState(0)
+  // The step is part of the address, so the browser's Back goes back one step.
+  const [params, setParams] = useSearchParams()
+  const asked = Math.min(Math.max(Number(params.get('step')) || 1, 1), STEPS.length) - 1
+  const setStep = useCallback((n, replace = false) => setParams({ step: String(n + 1) }, { replace }), [setParams])
+  const [tried, setTried] = useState({}) // steps where Continue was pressed
+  const [left, setLeft] = useState({}) // boxes the customer has moved on from
+  const [showTax, setShowTax] = useState(false)
+  const [draftState, setDraftState] = useState('loading')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
 
@@ -104,6 +115,44 @@ export default function Onboarding() {
   })
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }))
 
+  // Nobody can be further on than the first step that still has a problem.
+  const firstBad = [0, 1, 2, 3].find((i) => Object.keys(stepProblems(i, f)).length)
+  const step = user?.has_investor ? Math.max(asked, 4) : Math.min(asked, firstBad ?? 4)
+
+  // What to show beside a box: after leaving it, or after pressing Continue.
+  const problems = stepProblems(step, f)
+  const why = (k) => (tried[step] || left[k] ? problems[k] || null : null)
+  const bind = (k) => ({
+    value: f[k],
+    onChange: (e) => set(k, e.target.value),
+    onBlur: () => f[k] !== '' && setLeft((x) => ({ ...x, [k]: true })),
+    'aria-invalid': why(k) ? true : undefined,
+  })
+
+  // Bring back what was saved, once.
+  useEffect(() => {
+    if (user?.has_investor) return setDraftState('ready')
+    let live = true
+    api.account
+      .draft()
+      .then((r) => {
+        if (!live || !r.data) return
+        setF((x) => ({ ...x, ...r.data.fields }))
+        if (!params.get('step')) setStep(r.data.step, true)
+      })
+      .catch(() => {})
+      .finally(() => live && setDraftState('ready'))
+    return () => { live = false }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Keep it saved as they go. The tax number never leaves this screen.
+  useEffect(() => {
+    if (draftState !== 'ready' || user?.has_investor || !f.first_name) return
+    const { tax_id: _never, ...fields } = f
+    const t = setTimeout(() => api.account.saveDraft(step, fields).catch(() => {}), 600)
+    return () => clearTimeout(t)
+  }, [f, step, draftState, user?.has_investor])
+
   const [disclosures, setDisclosures] = useState(null)
   const [accepted, setAccepted] = useState({}) // disclosure id -> ISO time of the click
   const [files, setFiles] = useState({})
@@ -111,14 +160,14 @@ export default function Onboarding() {
 
   const isUs = f.country_of_tax_residence === 'US'
   const route = isUs ? 'us' : 'international'
+  const usAddress = isUs || f.address_country === 'US'
   const needsCompany = f.is_control_person === true || f.is_affiliated_exchange_or_finra === true
 
   // Pick up where the customer left off rather than starting again.
   useEffect(() => {
     if (!user?.has_investor) return
-    if (account?.outstanding_disclosures?.length) return setStep(4)
-    return setStep(5)
-  }, [user?.has_investor, account?.outstanding_disclosures?.length])
+    setStep(account?.outstanding_disclosures?.length ? 4 : 5, true)
+  }, [user?.has_investor, account?.outstanding_disclosures?.length, setStep])
 
   // The agreements, as Bluum words them, for this customer's route.
   useEffect(() => {
@@ -155,7 +204,12 @@ export default function Onboarding() {
   const next = (e) => {
     e.preventDefault()
     setError(null)
-    setStep((s) => s + 1)
+    setTried((t) => ({ ...t, [step]: true }))
+    if (Object.keys(problems).length) {
+      setTimeout(() => document.querySelector('.field-error')?.scrollIntoView({ block: 'center' }), 0)
+      return
+    }
+    setStep(step + 1)
   }
 
   const payload = useMemo(
@@ -253,6 +307,8 @@ export default function Onboarding() {
         <p>We need a few details to open your brokerage account. Bluum Finance checks your identity as part of this.</p>
       </div>
 
+      {step < 4 && draftState === 'ready' && f.first_name && <p className="xs muted">Your progress is saved as you go. The tax number is not saved, so you type it again if you leave.</p>}
+
       <ol className="steps">
         {STEPS.map((label, i) => (
           <li key={label} className={i < step ? 'done' : ''} aria-current={i === step ? 'step' : undefined}>
@@ -264,20 +320,20 @@ export default function Onboarding() {
 
       {step === 0 && (
         <Card title="About you">
-          <form onSubmit={next}>
+          <form onSubmit={next} noValidate>
             <p className="small muted" style={{ marginBottom: 14 }}>
               Please write your name in English letters, exactly as it appears on your ID.
             </p>
             <div className="grid g2">
-              <Field label="First name"><input value={f.first_name} onChange={(e) => set('first_name', e.target.value)} required autoComplete="given-name" /></Field>
-              <Field label="Last name"><input value={f.last_name} onChange={(e) => set('last_name', e.target.value)} required autoComplete="family-name" /></Field>
+              <Field label="First name"><input {...bind('first_name')} required autoComplete="given-name" /><FieldError>{why('first_name')}</FieldError></Field>
+              <Field label="Last name"><input {...bind('last_name')} required autoComplete="family-name" /><FieldError>{why('last_name')}</FieldError></Field>
             </div>
-            <Field label="Middle name (optional)"><input value={f.middle_name} onChange={(e) => set('middle_name', e.target.value)} autoComplete="additional-name" /></Field>
+            <Field label="Middle name (optional)"><input {...bind('middle_name')} autoComplete="additional-name" /><FieldError>{why('middle_name')}</FieldError></Field>
             <div className="grid g2">
-              <Field label="Date of birth"><input type="date" value={f.date_of_birth} onChange={(e) => set('date_of_birth', e.target.value)} required /></Field>
+              <Field label="Date of birth"><input type="date" {...bind('date_of_birth')} required /><FieldError>{why('date_of_birth')}</FieldError></Field>
               <Field label="Phone number" hint="With the country code, for example +2348012345678.">
-                <input type="tel" value={f.phone} onChange={(e) => set('phone', e.target.value)} required placeholder="+234" autoComplete="tel" pattern="\+[1-9][0-9]{6,14}" />
-              </Field>
+                <input type="tel" {...bind('phone')} required placeholder="+234" autoComplete="tel" pattern="\+[1-9][0-9]{6,14}" />
+              <FieldError>{why('phone')}</FieldError></Field>
             </div>
             <div className="grid g3">
               <Field label="Country of citizenship">
@@ -297,16 +353,16 @@ export default function Onboarding() {
 
       {step === 1 && (
         <Card title="Where you live">
-          <form onSubmit={next}>
+          <form onSubmit={next} noValidate>
             <p className="small muted" style={{ marginBottom: 14 }}>A street address, not a PO box. English letters and numbers only.</p>
-            <Field label="Street address"><input value={f.street} onChange={(e) => set('street', e.target.value)} required autoComplete="address-line1" /></Field>
-            <Field label="Flat or unit (optional)"><input value={f.unit} onChange={(e) => set('unit', e.target.value)} autoComplete="address-line2" /></Field>
+            <Field label="Street address"><input {...bind('street')} required autoComplete="address-line1" /><FieldError>{why('street')}</FieldError></Field>
+            <Field label="Flat or unit (optional)"><input {...bind('unit')} autoComplete="address-line2" /><FieldError>{why('unit')}</FieldError></Field>
             <div className="grid g2">
-              <Field label="City"><input value={f.city} onChange={(e) => set('city', e.target.value)} required autoComplete="address-level2" /></Field>
-              <Field label={isUs ? 'State' : 'State or region (optional)'}><input value={f.state} onChange={(e) => set('state', e.target.value)} required={isUs} autoComplete="address-level1" /></Field>
+              <Field label="City"><input {...bind('city')} required autoComplete="address-level2" /><FieldError>{why('city')}</FieldError></Field>
+              <Field label={usAddress ? 'State (two letters, like NY)' : 'State or region (optional)'}><input {...bind('state')} required={usAddress} autoComplete="address-level1" /><FieldError>{why('state')}</FieldError></Field>
             </div>
             <div className="grid g2">
-              <Field label={isUs ? 'ZIP code' : 'Postal code (optional)'}><input value={f.postal_code} onChange={(e) => set('postal_code', e.target.value)} required={isUs} autoComplete="postal-code" /></Field>
+              <Field label={usAddress ? 'ZIP code' : 'Postal code (optional)'}><input {...bind('postal_code')} required={usAddress} autoComplete="postal-code" /><FieldError>{why('postal_code')}</FieldError></Field>
               <Field label="Country">
                 <select value={f.address_country} onChange={(e) => set('address_country', e.target.value)}>{COUNTRIES.map(([c, n]) => <option key={c} value={c}>{n}</option>)}</select>
               </Field>
@@ -321,12 +377,16 @@ export default function Onboarding() {
 
       {step === 2 && (
         <Card title="Your finances">
-          <form onSubmit={(e) => { if (!f.funding_source.length) { e.preventDefault(); setError({ message: 'Choose at least one source for your investing money.' }); return } next(e) }}>
+          <form onSubmit={next} noValidate>
             <div className="grid g2">
               <Field label="Tax number type">
                 <select value={f.tax_id_type} onChange={(e) => set('tax_id_type', e.target.value)}>{TAX_ID_TYPES.map(([c, n]) => <option key={c} value={c}>{n}</option>)}</select>
               </Field>
-              <Field label="Tax number"><input value={f.tax_id} onChange={(e) => set('tax_id', e.target.value)} required autoComplete="off" /></Field>
+              <Field label="Tax number">
+                <input {...bind('tax_id')} type={showTax ? 'text' : 'password'} required autoComplete="new-password" spellCheck={false} />
+                <button type="button" className="linkbtn xs" onClick={(e) => { e.preventDefault(); setShowTax((v) => !v) }}>{showTax ? 'Hide' : 'Show'} tax number</button>
+                <FieldError>{why('tax_id')}</FieldError>
+              </Field>
             </div>
             <Field label="Where does the money you invest come from?" hint="Choose all that apply.">
               <div className="wrap">
@@ -334,20 +394,21 @@ export default function Onboarding() {
                   <label className="check" key={v}><input type="checkbox" checked={f.funding_source.includes(v)} onChange={() => toggleFunding(v)} /> <span>{n}</span></label>
                 ))}
               </div>
+              <FieldError>{why('funding_source')}</FieldError>
             </Field>
             <div className="grid g2">
               <Field label="Yearly income" hint="In US dollars.">
-                <select value={f.annual_income} onChange={(e) => set('annual_income', e.target.value)} required>
+                <select {...bind('annual_income')} required>
                   <option value="">Choose a range</option>
                   {RANGES.map(([min, max, n]) => <option key={n} value={`${min}-${max}`}>{n}</option>)}
                 </select>
-              </Field>
+              <FieldError>{why('annual_income')}</FieldError></Field>
               <Field label="Cash and investments you could sell quickly" hint="In US dollars.">
-                <select value={f.liquid_net_worth} onChange={(e) => set('liquid_net_worth', e.target.value)} required>
+                <select {...bind('liquid_net_worth')} required>
                   <option value="">Choose a range</option>
                   {RANGES.map(([min, max, n]) => <option key={n} value={`${min}-${max}`}>{n}</option>)}
                 </select>
-              </Field>
+              <FieldError>{why('liquid_net_worth')}</FieldError></Field>
             </div>
             <Field label="Employment">
               <select value={f.employment_status} onChange={(e) => set('employment_status', e.target.value)}>{EMPLOYMENT.map(([c, n]) => <option key={c} value={c}>{n}</option>)}</select>
@@ -369,19 +430,19 @@ export default function Onboarding() {
 
       {step === 3 && (
         <Card title="A few questions we have to ask">
-          <form onSubmit={next}>
-            <YesNo label="Are you a director, officer or major shareholder of a company whose shares are publicly traded?" value={f.is_control_person} onChange={(v) => set('is_control_person', v)} />
-            <YesNo label="Are you connected to a stock exchange or FINRA, the US brokerage regulator?" value={f.is_affiliated_exchange_or_finra} onChange={(v) => set('is_affiliated_exchange_or_finra', v)} />
-            <YesNo label="Do you hold, or have you held, a senior public position?" value={f.is_politically_exposed} onChange={(v) => set('is_politically_exposed', v)} />
-            <YesNo label="Is someone in your immediate family in such a position?" value={f.immediate_family_exposed} onChange={(v) => set('immediate_family_exposed', v)} />
+          <form onSubmit={next} noValidate>
+            <YesNo label="Are you a director, officer or major shareholder of a company whose shares are publicly traded?" value={f.is_control_person} onChange={(v) => set('is_control_person', v)} problem={why('is_control_person')} />
+            <YesNo label="Are you connected to a stock exchange or FINRA, the US brokerage regulator?" value={f.is_affiliated_exchange_or_finra} onChange={(v) => set('is_affiliated_exchange_or_finra', v)} problem={why('is_affiliated_exchange_or_finra')} />
+            <YesNo label="Do you hold, or have you held, a senior public position?" value={f.is_politically_exposed} onChange={(v) => set('is_politically_exposed', v)} problem={why('is_politically_exposed')} />
+            <YesNo label="Is someone in your immediate family in such a position?" value={f.immediate_family_exposed} onChange={(v) => set('immediate_family_exposed', v)} problem={why('immediate_family_exposed')} />
             {needsCompany && (
               <div className="stack" style={{ marginBottom: 14 }}>
                 <Notice kind="info" title="Tell us about the company">We need its details for our records.</Notice>
-                <Field label="Company name"><input value={f.company_name} onChange={(e) => set('company_name', e.target.value)} required /></Field>
-                <Field label="Company address"><input value={f.company_address} onChange={(e) => set('company_address', e.target.value)} required /></Field>
+                <Field label="Company name"><input {...bind('company_name')} required /><FieldError>{why('company_name')}</FieldError></Field>
+                <Field label="Company address"><input {...bind('company_address')} required /><FieldError>{why('company_address')}</FieldError></Field>
                 <div className="grid g2">
-                  <Field label="Compliance email"><input type="email" value={f.company_email} onChange={(e) => set('company_email', e.target.value)} required /></Field>
-                  <Field label={f.is_control_person ? 'Share ticker' : 'Share ticker (if any)'}><input value={f.company_ticker} onChange={(e) => set('company_ticker', e.target.value)} required={f.is_control_person === true} /></Field>
+                  <Field label="Compliance email"><input type="email" {...bind('company_email')} required /><FieldError>{why('company_email')}</FieldError></Field>
+                  <Field label={f.is_control_person ? 'Share ticker' : 'Share ticker (if any)'}><input {...bind('company_ticker')} required={f.is_control_person === true} /><FieldError>{why('company_ticker')}</FieldError></Field>
                 </div>
               </div>
             )}
@@ -440,9 +501,66 @@ export default function Onboarding() {
   )
 }
 
+// Everything wrong with one step, by field name.
+function stepProblems(step, f) {
+  const usAddress = f.country_of_tax_residence === 'US' || f.address_country === 'US'
+  const needsCompany = f.is_control_person === true || f.is_affiliated_exchange_or_finra === true
+  const all = [
+    () => ({
+      first_name: nameProblem(f.first_name),
+      middle_name: nameProblem(f.middle_name, { optional: true }),
+      last_name: nameProblem(f.last_name),
+      date_of_birth: dateOfBirthProblem(f.date_of_birth),
+      phone: phoneProblem(f.phone),
+    }),
+    () => ({
+      street: streetProblem(f.street),
+      unit: unitProblem(f.unit),
+      city: cityProblem(f.city),
+      state: stateProblem(f.state, usAddress),
+      postal_code: postalProblem(f.postal_code, usAddress),
+    }),
+    () => ({
+      tax_id: taxIdProblem(f.tax_id, f.tax_id_type),
+      funding_source: f.funding_source.length ? null : 'Choose at least one.',
+      annual_income: f.annual_income ? null : 'Choose a range.',
+      liquid_net_worth: f.liquid_net_worth ? null : 'Choose a range.',
+    }),
+    () => {
+      const unanswered = (v) => (typeof v === 'boolean' ? null : 'Choose Yes or No.')
+      return {
+        is_control_person: unanswered(f.is_control_person),
+        is_affiliated_exchange_or_finra: unanswered(f.is_affiliated_exchange_or_finra),
+        is_politically_exposed: unanswered(f.is_politically_exposed),
+        immediate_family_exposed: unanswered(f.immediate_family_exposed),
+        company_name: needsCompany ? textProblem(f.company_name) : null,
+        company_address: needsCompany ? textProblem(f.company_address, 200) : null,
+        company_email: needsCompany ? emailProblem(f.company_email) : null,
+        company_ticker: f.is_control_person === true ? textProblem(f.company_ticker, 12) : null,
+      }
+    },
+  ]
+  return Object.fromEntries(Object.entries(all[step]?.() || {}).filter(([, v]) => v))
+}
+
 // One screen per account state. Bluum tells us the state; we say what it
 // means and what the customer can do.
 function IdentityStep({ stage, inv, refresh, navigate, busy, error, files, setFiles, idDetails, setIdDetails, submitDocuments }) {
+  const { isSampleData } = useSession()
+  const [approving, setApproving] = useState(false)
+  const [approveError, setApproveError] = useState(null)
+  async function approveSample() {
+    setApproving(true)
+    setApproveError(null)
+    try {
+      await api.dev.approveMe()
+      await refresh()
+    } catch (e) {
+      setApproveError(e)
+    } finally {
+      setApproving(false)
+    }
+  }
   const partner = inv?.partner_managed_kyc
   const wantsDocuments = partner && (stage === 'onboarding' || stage === 'awaiting_documents')
 
@@ -490,7 +608,19 @@ function IdentityStep({ stage, inv, refresh, navigate, busy, error, files, setFi
           <Notice kind="good" title="Your account is open">You can add money and start investing.</Notice>
         )}
 
-        {stage === 'onboarding' && (
+        {isSampleData && ['onboarding', 'under_review', 'awaiting_documents'].includes(stage) && (
+          <Notice kind="warn" title="Sample account: no real identity check">
+            This is sample mode. Nobody checks your identity here.
+            <div style={{ marginTop: 10 }}>
+              <button type="button" className="btn btn-primary btn-sm" disabled={approving} onClick={approveSample}>
+                {approving ? 'Approving…' : 'Approve sample account'}
+              </button>
+            </div>
+            <ErrorNote error={approveError} />
+          </Notice>
+        )}
+
+        {!isSampleData && stage === 'onboarding' && (
           <Notice kind="info" title="One more step: check your identity">
             Bluum Finance will ask you to confirm who you are. It takes a few minutes and you will need your ID.
             {inv?.verification_url ? (
@@ -503,13 +633,13 @@ function IdentityStep({ stage, inv, refresh, navigate, busy, error, files, setFi
           </Notice>
         )}
 
-        {stage === 'under_review' && (
+        {!isSampleData && stage === 'under_review' && (
           <Notice kind="warn" title="Your details are being checked">
             This usually takes a short while. You can look around in the meantime, but you cannot trade yet.
           </Notice>
         )}
 
-        {stage === 'awaiting_documents' && (
+        {!isSampleData && stage === 'awaiting_documents' && (
           <Notice kind="warn" title="Something else is needed">
             Bluum has asked for another document.
             {inv?.verification_url && (

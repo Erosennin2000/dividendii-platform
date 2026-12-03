@@ -19,6 +19,8 @@ import { orderTags } from '../db/index.js'
 import { route, badRequest } from '../errors.js'
 import { requireInvestor, idempotent, ok, logAction } from '../middleware.js'
 
+import { tellSample, orderNotice } from '../notify.js'
+
 const router = Router()
 
 const BOND_CLASSES = ['bond', 'bill', 'note']
@@ -153,6 +155,7 @@ router.post(
     const order = await orders.place(req.user.investor_id, { ...body, client_order_id: clientOrderId })
     await orderTags.tag({ clientOrderId, userId: req.user.id, purpose: 'bond' })
     logAction(req, 'bond_order.placed', `${order.id} ${body.side} ${asset.symbol} face ${body.quantity}`)
+    await tellSample(req.user.id, orderNotice(order))
     ok(res, order)
   }),
 )

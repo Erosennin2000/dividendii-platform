@@ -16,6 +16,7 @@ import { randomUUID } from 'node:crypto'
 import { assets, orders, wallets } from '../bluum/api.js'
 import { users, gifts, orderTags } from '../db/index.js'
 import { sendGiftNotice } from '../mail.js'
+import { MAX_AMOUNT } from '../config.js'
 import { route, badRequest, notFound, conflict } from '../errors.js'
 import { requireInvestor, idempotent, ok, logAction } from '../middleware.js'
 
@@ -88,6 +89,22 @@ router.post(
     const recipient = await recipientOrThrow(req.body?.to_email)
     if (recipient.id === req.user.id) throw badRequest('You cannot send a gift to yourself.')
 
+    // A gift cannot promise money the sender does not have, fee included.
+    const most = MAX_AMOUNT[asset.currency]
+    if (most && amount > most) throw badRequest(`The largest gift is ${asset.currency} ${most.toLocaleString('en-NG')}.`)
+    const estimate = await orders.estimate(req.user.investor_id, {
+      symbol: asset.symbol,
+      side: 'buy',
+      type: 'market',
+      time_in_force: 'day',
+      funding_currency: asset.currency,
+      notional: amount.toFixed(2),
+    })
+    const wallet = ((await wallets.list(req.user.investor_id)).data || []).find((w) => w.currency === asset.currency)
+    if (Number(estimate.estimated_total) > Number(wallet?.available_balance || 0)) {
+      throw badRequest(`Not enough cash in your ${asset.currency} wallet for this gift and its fee.`)
+    }
+
     const message = String(req.body?.message || '').slice(0, 280) || null
 
     const gift = await gifts.create({
@@ -127,7 +144,9 @@ router.get(
 router.get(
   '/received',
   requireInvestor,
-  route(async (req, res) => ok(res, await gifts.listReceived(req.user.email))),
+  // A gift nobody has paid for is not yet a gift, so the recipient does not
+  // see it.
+  route(async (req, res) => ok(res, (await gifts.listReceived(req.user.email)).filter((g) => ['placed', 'delivered'].includes(g.status)))),
 )
 
 router.post(

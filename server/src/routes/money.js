@@ -7,9 +7,10 @@
 import { Router } from 'express'
 import { wallets, fundingSources, deposits, withdrawals, investors, conversions } from '../bluum/api.js'
 import { newIdempotencyKey, bluumMode } from '../bluum/client.js'
+import { tellSample, money } from '../notify.js'
 import { route, badRequest } from '../errors.js'
 import { requireInvestor, idempotent, ok, logAction } from '../middleware.js'
-import { MARKETS } from '../config.js'
+import { MARKETS, MAX_AMOUNT } from '../config.js'
 
 const router = Router()
 
@@ -58,6 +59,21 @@ router.get(
     ok(res, result.data || [])
   }),
 )
+
+const SIGN = { NGN: '₦', USD: '$', KES: 'KSh' }
+function checkCeiling(amount, currency) {
+  const most = MAX_AMOUNT[currency]
+  if (most && Number(amount) > most) {
+    throw badRequest(`The most you can move at once is ${SIGN[currency]}${most.toLocaleString('en-NG')}.`)
+  }
+}
+
+// Account number shapes: Nigeria's NUBAN is ten digits; the others vary.
+const ACCOUNT_NUMBER = {
+  NGN: [/^\d{10}$/, 'A Nigerian account number has exactly 10 digits.'],
+  KES: [/^\d{6,16}$/, 'Enter the account number: 6 to 16 digits.'],
+  USD: [/^\d{4,17}$/, 'Enter the account number: 4 to 17 digits.'],
+}
 
 // ---------------------------------------------------------------------------
 // Converting between wallets. Sample only until Bluum or a partner offers it.
@@ -128,6 +144,19 @@ router.post(
     if (type === 'manual' && (!payload.bank_name || !payload.account_holder_name || !payload.account_number)) {
       throw badRequest('Enter the bank, the name on the account and the account number.')
     }
+    if (type === 'manual') {
+      const cur = payload.currency || 'USD'
+      payload.account_holder_name = String(payload.account_holder_name).trim()
+      payload.account_number = String(payload.account_number).trim()
+      if (!/\p{L}{2}/u.test(payload.account_holder_name) || payload.account_holder_name.length > 70) {
+        throw badRequest('Enter the name on the account, as the bank has it.')
+      }
+      const [shape, words] = ACCOUNT_NUMBER[cur] || ACCOUNT_NUMBER.USD
+      if (!shape.test(payload.account_number)) throw badRequest(words)
+      if (cur === 'USD' && !/^\d{9}$/.test(String(payload.routing_number || ''))) {
+        throw badRequest('Enter the 9 digit routing number.')
+      }
+    }
     const created = await fundingSources.connect(req.user.investor_id, payload)
     logAction(req, 'funding_source.connected', created.id)
     ok(res, created)
@@ -171,6 +200,7 @@ router.post(
     const { amount, currency, method, funding_source_id, description } = req.body || {}
     if (!(Number(amount) > 0)) throw badRequest('Enter how much you want to add.')
     if (!CURRENCIES.includes(currency)) throw badRequest('Choose a currency.')
+    checkCeiling(amount, currency)
     if (!(DEPOSIT_METHODS[currency] || []).includes(method)) throw badRequest('That way of paying is not available for this wallet.')
     if (method === 'ach' && !funding_source_id) throw badRequest('Choose the bank account to debit.')
 
@@ -188,6 +218,9 @@ router.post(
       req.idempotencyKey || newIdempotencyKey(),
     )
     logAction(req, 'deposit.created', `${deposit.id} ${currency} ${amount} by ${method}`)
+    await tellSample(req.user.id, deposit.status === 'completed'
+      ? { kind: 'money', title: 'Your deposit has arrived', body: `${money(amount, currency)} is now in your wallet.`, link: '/money/transactions' }
+      : { kind: 'money', title: 'Deposit started', body: `We are waiting for ${money(amount, currency)} to arrive.`, link: '/money' })
     ok(res, deposit)
   }),
 )
@@ -211,6 +244,7 @@ router.post(
   route(async (req, res) => {
     const result = await deposits.cancel(req.user.investor_id, req.params.id)
     logAction(req, 'deposit.cancelled', req.params.id)
+    await tellSample(req.user.id, { kind: 'money', title: 'Deposit cancelled', body: 'That deposit was cancelled.', link: '/money' })
     ok(res, result)
   }),
 )
@@ -224,7 +258,11 @@ router.post(
     if (bluumMode() === 'live' && process.env.BLUUM_ENV === 'production') {
       throw badRequest('Simulating a deposit is only possible in the sandbox.')
     }
-    ok(res, await deposits.simulate(req.user.investor_id, req.params.id, req.body || {}))
+    const done = await deposits.simulate(req.user.investor_id, req.params.id, req.body || {})
+    if (done?.status === 'completed') {
+      await tellSample(req.user.id, { kind: 'money', title: 'Your deposit has arrived', body: `${money(done.amount, done.currency)} is now in your wallet.`, link: '/money/transactions' })
+    }
+    ok(res, done)
   }),
 )
 
@@ -260,6 +298,7 @@ router.post(
       req.idempotencyKey || newIdempotencyKey(),
     )
     logAction(req, 'withdrawal.created', `${wd.id} ${currency} ${amount}`)
+    await tellSample(req.user.id, { kind: 'money', title: 'Withdrawal requested', body: `${money(amount, currency)} is on its way out of your wallet.`, link: '/money/transactions' })
     ok(res, wd)
   }),
 )
@@ -276,6 +315,7 @@ router.post(
   route(async (req, res) => {
     const result = await withdrawals.cancel(req.user.investor_id, req.params.id)
     logAction(req, 'withdrawal.cancelled', req.params.id)
+    await tellSample(req.user.id, { kind: 'money', title: 'Withdrawal cancelled', body: 'That withdrawal was cancelled and the money is back in your wallet.', link: '/money' })
     ok(res, result)
   }),
 )

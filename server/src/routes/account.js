@@ -13,11 +13,16 @@ import { createHash } from 'node:crypto'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join, extname } from 'node:path'
 import { investors, kyc, compliance, disclosures } from '../bluum/api.js'
-import { users, kycDocuments, notices } from '../db/index.js'
+import { bluumMode } from '../bluum/client.js'
+import { users, kycDocuments, notices, userData } from '../db/index.js'
 import { config, activeMarkets } from '../config.js'
-import { route, badRequest, conflict } from '../errors.js'
+import { route, badRequest, conflict, notFound } from '../errors.js'
 import { requireUser, requireInvestor, ok, logAction } from '../middleware.js'
 import { publicUser } from './auth.js'
+import {
+  nameProblem, dateOfBirthProblem, phoneProblem, streetProblem, cityProblem, unitProblem,
+  stateProblem, postalProblem, taxIdProblem, emailProblem, textProblem,
+} from '../account-checks.js'
 
 const router = Router()
 
@@ -69,13 +74,28 @@ export function buildInvestorPayload(body, { email, userId, ip }) {
   need(street.length && a.city && a.country, 'Please complete your address.')
   need([...street, a.city, a.unit].filter(Boolean).every((x) => ASCII.test(x)), 'Your address must use English (Latin) letters and numbers only.')
   const isUs = b.country_of_tax_residence === 'US'
-  if (isUs) need(a.state && a.postal_code, 'US tax residents must give a state and ZIP code.')
+  const usAddress = isUs || a.country === 'US'
+  if (usAddress) need(a.state && a.postal_code, 'A US address or US tax residence needs a state and ZIP code.')
+
+  const check = (label, problem) => need(!problem, `${label}: ${problem}`)
+  check('First name', nameProblem(b.first_name))
+  check('Middle name', nameProblem(b.middle_name, { optional: true }))
+  check('Last name', nameProblem(b.last_name))
+  check('Date of birth', dateOfBirthProblem(b.date_of_birth))
+  check('Phone', phoneProblem(b.phone))
+  street.forEach((line) => check('Street address', streetProblem(line)))
+  check('Flat or unit', unitProblem(a.unit))
+  check('City', cityProblem(a.city))
+  check('State', stateProblem(a.state, usAddress))
+  check('Postal code', postalProblem(a.postal_code, usAddress))
+  check('Tax number', taxIdProblem(b.tax_id, b.tax_id_type))
   for (const f of ['is_control_person', 'is_affiliated_exchange_or_finra', 'is_politically_exposed', 'immediate_family_exposed']) {
     need(typeof b[f] === 'boolean', 'Please answer each of the four questions about your affiliations.')
   }
   if (b.is_control_person || b.is_affiliated_exchange_or_finra) {
     const c = b.affiliated_company || {}
     need(c.name && c.address && c.compliance_email, 'Tell us the company: its name, address and compliance email.')
+    need(!textProblem(c.name) && !textProblem(c.address) && !emailProblem(c.compliance_email), 'Check the company name, address and compliance email.')
   }
 
   // The agreements: the click time came from the customer's screen, the
@@ -126,6 +146,116 @@ export function buildInvestorPayload(body, { email, userId, ip }) {
   }
 }
 
+// Our own record of what was agreed and when, so the customer can look it up.
+async function recordAgreements(userId, entries) {
+  try {
+    const catalogue = (await disclosures.list()).data || []
+    const have = (await userData.get(userId, 'agreements')) || []
+    for (const e of entries) {
+      const d = catalogue.find((x) => (e.disclosure_id ? x.id === e.disclosure_id : x.agreement_key === e.agreement_key))
+      have.push({
+        disclosure_id: e.disclosure_id || d?.id || e.agreement_key,
+        title: d?.title || e.agreement_key || e.disclosure_id,
+        version: e.version || d?.version || null,
+        signed_at: e.signed_at,
+      })
+    }
+    await userData.set(userId, 'agreements', have)
+  } catch (error) {
+    // The acceptance itself is already with Bluum. This copy must not undo it.
+    console.error('[agreements] not recorded', error.message)
+  }
+}
+
+router.get(
+  '/agreements',
+  requireUser,
+  route(async (req, res) => {
+    let list = (await userData.get(req.user.id, 'agreements')) || []
+    if (!list.length && req.user.investor_id) {
+      const [made, catalogue] = await Promise.all([
+        disclosures.acceptances(req.user.investor_id).catch(() => ({ data: [] })),
+        disclosures.list().catch(() => ({ data: [] })),
+      ])
+      list = (made.data || []).map((a) => ({
+        disclosure_id: a.disclosure_id,
+        title: (catalogue.data || []).find((d) => d.id === a.disclosure_id)?.title || a.disclosure_id,
+        version: a.version,
+        signed_at: a.signed_at,
+      }))
+    }
+    ok(res, [...list].sort((a, b) => String(b.signed_at).localeCompare(String(a.signed_at))))
+  }),
+)
+
+// The documents shown on the Legal page. With the sample service, Bluum's
+// public list (no sign-in or keys needed) is used when it can be reached.
+let publicCopy = { at: 0, data: null }
+async function legalDocuments() {
+  if (bluumMode() !== 'mock') return { source: 'bluum', items: (await disclosures.list()).data || [] }
+  const age = Date.now() - publicCopy.at
+  if (config.publicDocs && age > (publicCopy.data ? 3_600_000 : 300_000)) {
+    let data = null
+    try {
+      const res = await fetch(`${config.bluum.baseUrl}/disclosures`, { signal: AbortSignal.timeout(4000) })
+      const body = res.ok ? await res.json() : null
+      if (Array.isArray(body?.data) && body.data.length) data = body.data
+    } catch { /* not reachable: the sample list is shown and says so */ }
+    publicCopy = { at: Date.now(), data: data || publicCopy.data }
+  }
+  if (config.publicDocs && publicCopy.data) return { source: 'bluum', items: publicCopy.data }
+  return { source: 'sample', items: (await disclosures.list()).data || [] }
+}
+
+router.get(
+  '/documents',
+  route(async (_req, res) => {
+    const { source, items } = await legalDocuments()
+    ok(res, items.map(({ id, title, version, kind }) => ({ id, title: title || id, version, kind })), { source })
+  }),
+)
+router.get(
+  '/documents/:id',
+  route(async (req, res) => {
+    const { source, items } = await legalDocuments()
+    const doc = items.find((d) => d.id === req.params.id)
+    if (!doc) throw notFound('No such document.')
+    ok(res, doc, { source })
+  }),
+)
+
+// Where the customer has got to in opening an account, so leaving the page does
+// not lose it. The tax number is never saved: it is typed again.
+const DRAFT_FIELDS = [
+  'first_name', 'middle_name', 'last_name', 'date_of_birth', 'phone', 'country_of_citizenship', 'country_of_birth',
+  'country_of_tax_residence', 'street', 'unit', 'city', 'state', 'postal_code', 'address_country', 'tax_id_type',
+  'funding_source', 'annual_income', 'liquid_net_worth', 'employment_status', 'employer_name', 'employment_position',
+  'is_control_person', 'is_affiliated_exchange_or_finra', 'is_politically_exposed', 'immediate_family_exposed',
+  'company_name', 'company_address', 'company_email', 'company_ticker',
+]
+router.get(
+  '/draft',
+  requireUser,
+  route(async (req, res) => ok(res, (await userData.get(req.user.id, 'account_draft')) || null)),
+)
+router.put(
+  '/draft',
+  requireUser,
+  route(async (req, res) => {
+    if (req.user.investor_id) return ok(res, null)
+    const fields = {}
+    for (const k of DRAFT_FIELDS) {
+      const v = req.body?.fields?.[k]
+      if (typeof v === 'string') fields[k] = v.slice(0, 200)
+      else if (typeof v === 'boolean') fields[k] = v
+      else if (Array.isArray(v)) fields[k] = v.slice(0, 10).map((x) => String(x).slice(0, 40))
+    }
+    const step = Math.min(Math.max(Number(req.body?.step) || 0, 0), 4)
+    await userData.set(req.user.id, 'account_draft', { step, fields })
+    ok(res, { saved: true })
+  }),
+)
+
 router.post(
   '/investor',
   requireUser,
@@ -143,6 +273,8 @@ router.post(
       country: String(payload.address.country).toLowerCase(),
     })
     logAction(req, 'investor.created', investor.id)
+    await recordAgreements(req.user.id, payload.signed_agreements.map((a) => ({ agreement_key: a.type, signed_at: a.signed_at })))
+    await userData.set(req.user.id, 'account_draft', null)
     ok(res, { user: publicUser(updated), investor: shapeInvestor(investor) })
   }),
 )
@@ -257,6 +389,7 @@ router.post(
       )
     }
     logAction(req, 'disclosures.accepted', items.map((a) => a.disclosure_id).join(','))
+    await recordAgreements(req.user.id, saved.map((x) => ({ disclosure_id: x.disclosure_id, version: x.version, signed_at: x.signed_at })))
     ok(res, saved)
   }),
 )

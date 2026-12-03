@@ -5,7 +5,7 @@ import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { api, formatDateTime } from '../api.js'
 import { useLoad } from '../session.jsx'
-import { Card, Empty, ErrorNote, Field, KV, Loading, PageHead, Pill, Row, SampleChip, SampleNote, Tabs } from '../components/ui.jsx'
+import { Card, Empty, ErrorNote, Field, KV, Loading, PageHead, Pill, RegulatedText, Row, SampleChip, SampleNote, Tabs } from '../components/ui.jsx'
 import { useDebounced } from '../components/ui.jsx'
 
 export function Help() {
@@ -65,7 +65,7 @@ export function Tickets() {
 
   return (
     <div className="stack">
-      <PageHead title={<>Your requests <SampleChip /></>} sub="Everything you have sent us, and what we said." back={{ to: '/help', label: 'Help' }} />
+      <PageHead title="Your requests" sub="Everything you have sent us, and what we said." back={{ to: '/help', label: 'Help' }} />
       <div className="split">
         <Card title="Requests">
           {list.loading ? <Loading rows={3} /> : tickets.length === 0 ? <Empty title="No requests yet">Write to us from the form.</Empty> : tickets.map((t) => (
@@ -95,7 +95,7 @@ export function Tickets() {
             </Card>
           )}
           <ErrorNote error={err} />
-          <SampleNote>Requests stay in memory on the test server. Real ones need a support inbox or help desk.</SampleNote>
+          <p className="xs muted">Your requests are saved here.</p>
         </div>
       </div>
     </div>
@@ -136,20 +136,53 @@ export function Learn() {
 }
 
 export function Legal() {
-  const legal = useLoad(() => api.extras.legal())
-  const d = legal.data
+  const docs = useLoad(() => api.account.documents())
+  const agreed = useLoad(() => api.account.agreements())
+  const list = docs.data || []
+  const mine = agreed.data || []
   return (
     <div className="stack">
       <PageHead title="Legal" sub="The documents behind your account." />
-      {legal.loading ? <Loading rows={4} /> : (
-        <div className="split">
-          <Card title="Documents">{d.documents.map((x) => <Row key={x.title} icon="doc" title={x.title} sub={x.note} />)}<SampleNote>Legal text is not written yet. Each document needs your lawyer's final wording.</SampleNote></Card>
-          <div className="stack">
-            <Card title="About Dividendii">{d.company.map(([k, v]) => <KV key={k} k={k} v={v} />)}</Card>
-            <Card title="This app"><KV k="Version" v={d.app.version} /><KV k="Released" v={d.app.released} /></Card>
-          </div>
+      <div className="split">
+        <Card title="Documents from Bluum Finance">
+          {docs.loading ? <Loading rows={4} /> : docs.error ? <ErrorNote error={docs.error} /> : list.map((d) => (
+            <Row key={d.id} to={`/legal/${encodeURIComponent(d.id)}`} icon="doc" title={d.title} sub={d.version ? `Version ${d.version}` : ''} />
+          ))}
+          {docs.meta?.source === 'sample' && <SampleNote>These are placeholders, not Bluum's wording.</SampleNote>}
+        </Card>
+        <div className="stack">
+          <Card title="What you agreed to">
+            {agreed.loading ? <Loading rows={2} /> : mine.length === 0 ? <p className="small muted">No record yet.</p> : mine.map((a, i) => (
+              <Row key={i} to={`/legal/${encodeURIComponent(a.disclosure_id)}`} icon="check" title={a.title} sub={`${a.version ? `Version ${a.version} · ` : ''}${formatDateTime(a.signed_at)}`} />
+            ))}
+          </Card>
+          <Card title="Also">
+            <Row to="/account/fees" icon="doc" title="Fees" sub="What we charge" />
+            <Row to="/help/tickets" icon="doc" title="Make a complaint" sub="Send us a request" />
+            <KV k="Trading and custody" v="Bluum Finance" />
+          </Card>
         </div>
-      )}
+      </div>
+    </div>
+  )
+}
+
+export function LegalDocument() {
+  const { id } = useParams()
+  const doc = useLoad(() => api.account.document(id), [id])
+  const d = doc.data
+  const sample = doc.meta?.source === 'sample'
+  const back = { to: '/legal', label: 'Legal' }
+  if (doc.loading) return <Loading rows={5} />
+  if (doc.error || !d) return <div className="stack"><PageHead title="Document not found" back={back} /><ErrorNote error={doc.error} /></div>
+  return (
+    <div className="stack">
+      <PageHead title={d.title || d.id} sub={`From Bluum Finance${d.version ? ` · version ${d.version}` : ''}`} back={back} />
+      <Card>
+        {d.text && <RegulatedText text={d.text} links={d.links} full />}
+        {d.url && !sample && <p className="mt-sm"><a className="btn btn-outline" href={d.url} target="_blank" rel="noreferrer">{d.kind === 'pdf_link' ? 'Open the document (PDF)' : 'Open the full text'}</a></p>}
+        {sample && <SampleNote>This is a placeholder, not Bluum's wording. The real document replaces it when the app can reach Bluum.</SampleNote>}
+      </Card>
     </div>
   )
 }

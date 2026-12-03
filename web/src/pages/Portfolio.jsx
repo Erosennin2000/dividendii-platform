@@ -122,7 +122,7 @@ export default function Portfolio() {
                 <Empty title="Nothing in this currency yet" action={<Link className="btn btn-primary" to="/markets">Browse the markets</Link>}>Once you buy something it appears here.</Empty>
               ) : (
                 <table>
-                  <thead><tr><th>Holding</th><th className="num">Shares</th><th className="num">Price</th><th className="num">Value</th><th className="num">Today</th><th className="num">Total gain</th></tr></thead>
+                  <thead><tr><th>Holding</th><th className="num">Shares or face value</th><th className="num">Price</th><th className="num">Value</th><th className="num">Today</th><th className="num">Total gain</th></tr></thead>
                   <tbody>
                     {held.map((p) => {
                       const r = rowOf(p.symbol)
@@ -132,7 +132,7 @@ export default function Portfolio() {
                         <tr key={p.id} className="clickable" onClick={() => navigate(isBond ? `/bonds/${p.symbol}` : `/portfolio/${p.symbol}`)}>
                           <td><strong>{p.symbol}</strong><div className="xs muted">{r?.name || (isBond ? 'Bond' : '')}</div></td>
                           <td className="num">{formatQuantity(p.quantity)}</td>
-                          <td className="num">{p.current_price ? formatPrice(p.current_price) : '—'}</td>
+                          <td className="num">{p.current_price ? `${formatPrice(p.current_price)}${isBond ? '%' : ''}` : '—'}</td>
                           <td className="num"><strong>{formatMoney(p.market_value, p.currency)}</strong></td>
                           <td className={`num ${tone(r?.change_pct)}`}>{r ? signedPct(r.change_pct) : '—'}</td>
                           <td className={`num ${tone(p.unrealized_pl)}`}>{signed(p.unrealized_pl, p.currency)}<div className="xs">{signedPct(pct, 1)}</div></td>

@@ -5,7 +5,7 @@
 import { useState } from 'react'
 import { api, formatDate, formatMoney } from '../api.js'
 import { useLoad } from '../session.jsx'
-import { Card, ErrorNote, Field, KV, Loading, PageHead, SampleChip } from '../components/ui.jsx'
+import { Card, ErrorNote, Field, KV, Loading, PageHead, SampleChip, NumberInput } from '../components/ui.jsx'
 
 export default function Goals() {
   const goals = useLoad(() => api.extras.goals())
@@ -59,7 +59,7 @@ export default function Goals() {
           <form onSubmit={create}>
             <Field label="Name"><input type="text" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="School fees fund" /></Field>
             <Field label="Currency"><select value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value })}><option value="NGN">Naira</option><option value="USD">Dollar</option><option value="KES">Shilling</option></select></Field>
-            <Field label="Target"><input type="number" min="0" value={form.target} onChange={(e) => setForm({ ...form, target: e.target.value })} /></Field>
+            <Field label="Target"><NumberInput value={form.target} onChange={(v) => setForm((f) => ({ ...f, target: v }))} /></Field>
             <Field label="By"><input type="date" value={form.by} onChange={(e) => setForm({ ...form, by: e.target.value })} /></Field>
             <ErrorNote error={err} />
             <button className="btn btn-primary btn-block">Create goal</button>

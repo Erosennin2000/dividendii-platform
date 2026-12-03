@@ -8,7 +8,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, formatMoney, formatDate, formatDateTime, newKey } from '../api.js'
 import { useLoad, useSession } from '../session.jsx'
-import { Card, Loading, Empty, Notice, ErrorNote, Field, Segmented, StatusPill, Modal } from '../components/ui.jsx'
+import { Card, Loading, Empty, Notice, ErrorNote, Field, Segmented, StatusPill, Modal, NumberInput, FieldError } from '../components/ui.jsx'
 
 const CURRENCIES = [
   { value: 'NGN', label: 'Naira' },
@@ -116,7 +116,7 @@ export function AddMoney({ sources, deposits, onDone, isSampleData }) {
           </Field>
 
           <Field label="How much">
-            <input type="number" min="0" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} required placeholder="0.00" />
+            <NumberInput value={amount} onChange={setAmount} required placeholder="0.00" />
           </Field>
 
           <Field label="How you want to pay" hint={chosen?.note}>
@@ -270,7 +270,25 @@ export function Withdraw({ sources, wallets, onDone }) {
   const usable = sources.filter((s) => s.status === 'active' && (!s.currency || s.currency === currency))
   const withdrawable = wallet ? wallet.cash_withdrawable ?? wallet.available_balance : null
 
+  // The most that can leave is what is withdrawable less the fee on it.
+  const [maxNote, setMaxNote] = useState(null)
+  async function withdrawAll() {
+    setError(null)
+    setMaxNote(null)
+    try {
+      const all = Number(withdrawable)
+      const first = (await api.money.quoteWithdrawal({ amount: all.toFixed(2), currency, method })).data
+      const most = Math.floor((all - Number(first.fee_amount)) * 100 + 1e-6) / 100
+      setAmount(most.toFixed(2))
+      setMaxNote(`${formatMoney(most, currency)}, leaving room for the ${formatMoney(first.fee_amount, currency)} fee.`)
+    } catch (err) {
+      setError(err)
+    }
+  }
+
   function changeCurrency(c) {
+    setMaxNote(null)
+    setAmount('')
     setCurrency(c)
     setMethod((WITHDRAWAL_METHODS[c] || [])[0] || '')
     setFundingSource('')
@@ -350,8 +368,16 @@ export function Withdraw({ sources, wallets, onDone }) {
                 : undefined
             }
           >
-            <input type="number" min="0" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} required />
+            <NumberInput value={amount} onChange={(v) => { setAmount(v); setMaxNote(null) }} required />
+            <FieldError>{amount !== '' && withdrawable !== null && Number(amount) > Number(withdrawable) ? `That is more than the ${formatMoney(withdrawable, currency)} you can withdraw.` : null}</FieldError>
           </Field>
+
+          {Number(withdrawable) > 0 && (
+            <p className="xs" style={{ margin: '-6px 0 12px' }}>
+              <button type="button" className="linkbtn" onClick={withdrawAll}>Withdraw all</button>
+              {maxNote && <span className="muted"> {maxNote}</span>}
+            </p>
+          )}
 
           <Field label="How it is sent" hint={METHODS.find((m) => m.value === method)?.outNote}>
             <select value={method} onChange={(e) => setMethod(e.target.value)} required>
@@ -476,8 +502,14 @@ export function BankAccounts({ sources }) {
     setForm((f) => ({ ...f, bank_name: name, bank_code: b?.bank_code || '' }))
   }
 
+  const digits = form.account_number.trim()
+  const rule = { NGN: [/^\d{10}$/, 'A Nigerian account number has exactly 10 digits.'], KES: [/^\d{6,16}$/, '6 to 16 digits.'], USD: [/^\d{4,17}$/, '4 to 17 digits.'] }[form.currency]
+  const accountProblem = digits !== '' && rule && !rule[0].test(digits) ? rule[1] : null
+  const routingProblem = form.routing_number !== '' && !/^\d{9}$/.test(form.routing_number.trim()) ? 'A routing number has 9 digits.' : null
+
   async function submit(e) {
     e.preventDefault()
+    if (accountProblem || routingProblem) return
     setBusy(true)
     setError(null)
     try {
@@ -502,8 +534,10 @@ export function BankAccounts({ sources }) {
     }
   }
 
+  const [removing, setRemoving] = useState(null)
   async function remove(id) {
     setError(null)
+    setRemoving(null)
     try {
       await api.money.removeFundingSource(id)
       sources.reload()
@@ -539,7 +573,7 @@ export function BankAccounts({ sources }) {
               </span>
               <span className="wrap">
                 <StatusPill status={s.status} />
-                <button className="btn btn-quiet btn-sm" onClick={() => remove(s.id)}>
+                <button className="btn btn-quiet btn-sm" onClick={() => setRemoving(s)}>
                   Remove
                 </button>
               </span>
@@ -548,6 +582,18 @@ export function BankAccounts({ sources }) {
         </div>
       )}
       {!adding && <ErrorNote error={error} />}
+
+      {removing && (
+        <Modal title="Remove this account?" onClose={() => setRemoving(null)}>
+          <p className="small" style={{ marginBottom: 16 }}>
+            {removing.bank_name} ending {lastFour(removing.account_number)}. You will have to add it again to use it.
+          </p>
+          <div className="wrap">
+            <button className="btn btn-danger" onClick={() => remove(removing.id)}>Yes, remove it</button>
+            <button className="btn btn-quiet" onClick={() => setRemoving(null)}>Keep it</button>
+          </div>
+        </Modal>
+      )}
 
       {adding && (
         <Modal title="Add a bank account" onClose={() => setAdding(false)}>
@@ -576,15 +622,17 @@ export function BankAccounts({ sources }) {
               )}
             </Field>
             <Field label="Name on the account" hint="Exactly as the bank has it.">
-              <input value={form.account_holder_name} onChange={(e) => setForm({ ...form, account_holder_name: e.target.value })} required />
+              <input value={form.account_holder_name} onChange={(e) => setForm({ ...form, account_holder_name: e.target.value })} required maxLength={70} />
             </Field>
             <Field label="Account number">
-              <input value={form.account_number} onChange={(e) => setForm({ ...form, account_number: e.target.value })} required inputMode="numeric" minLength={4} />
+              <input value={form.account_number} onChange={(e) => setForm({ ...form, account_number: e.target.value })} required inputMode="numeric" maxLength={17} aria-invalid={accountProblem ? true : undefined} />
+              <FieldError>{accountProblem}</FieldError>
             </Field>
             {form.currency === 'USD' && (
               <>
                 <Field label="Routing number" hint="Nine digits, for US bank accounts.">
-                  <input value={form.routing_number} onChange={(e) => setForm({ ...form, routing_number: e.target.value })} inputMode="numeric" pattern="[0-9]{9}" />
+                  <input value={form.routing_number} onChange={(e) => setForm({ ...form, routing_number: e.target.value })} inputMode="numeric" maxLength={9} required aria-invalid={routingProblem ? true : undefined} />
+                  <FieldError>{routingProblem}</FieldError>
                 </Field>
                 <Field label="Account type">
                   <select value={form.bank_account_type} onChange={(e) => setForm({ ...form, bank_account_type: e.target.value })}>

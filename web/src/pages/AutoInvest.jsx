@@ -5,7 +5,7 @@
 import { useState } from 'react'
 import { api, formatDate, formatMoney } from '../api.js'
 import { useLoad } from '../session.jsx'
-import { Card, ErrorNote, Field, Loading, PageHead, Pill, SampleChip, SampleNote } from '../components/ui.jsx'
+import { Card, ErrorNote, Field, Loading, PageHead, Pill, SampleChip, SampleNote, NumberInput } from '../components/ui.jsx'
 
 export default function AutoInvest() {
   const data = useLoad(() => api.extras.plans())
@@ -57,7 +57,7 @@ export default function AutoInvest() {
         <Card title="New plan">
           <form onSubmit={save}>
             <Field label="What to buy"><input type="text" list="plan-assets" value={form.what} onChange={(e) => setForm({ ...form, what: e.target.value.toUpperCase() })} placeholder="MTNN" /><datalist id="plan-assets">{(assets.data || []).map((a) => <option key={a.symbol} value={a.symbol}>{a.name}</option>)}</datalist></Field>
-            <Field label="Amount"><input type="number" min="0" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} /></Field>
+            <Field label="Amount"><NumberInput value={form.amount} onChange={(v) => setForm((f) => ({ ...f, amount: v }))} /></Field>
             <Field label="Currency"><select value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value })}><option value="NGN">Naira</option><option value="USD">Dollar</option><option value="KES">Shilling</option></select></Field>
             <Field label="How often"><select value={form.every} onChange={(e) => setForm({ ...form, every: e.target.value })}><option value="month">Every month</option><option value="two weeks">Every two weeks</option><option value="week">Every week</option></select></Field>
             <Field label="Start on"><input type="date" value={form.start} onChange={(e) => setForm({ ...form, start: e.target.value })} /></Field>

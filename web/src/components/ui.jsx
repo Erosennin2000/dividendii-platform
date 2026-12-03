@@ -1,6 +1,6 @@
 // Small pieces every screen uses. Nothing here knows about Bluum.
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { NavLink } from 'react-router-dom'
 import { Icon } from './charts.jsx'
 
@@ -227,7 +227,12 @@ export function FeeRows({ estimate, currency, formatMoney }) {
 // API returned it. Nothing is pre-ticked and nothing is summarised.
 // Regulated wording is shown exactly as Bluum sends it. Markdown links to
 // named documents become real links; no word is changed.
-function RegulatedText({ text }) {
+export function RegulatedText({ text: original, links = [], full = false }) {
+  // Bluum may list the names to link separately from the wording itself.
+  let text = original
+  for (const l of links) {
+    if (l?.text && l?.url && !text.includes(`[${l.text}](`)) text = text.replace(l.text, () => `[${l.text}](${l.url})`)
+  }
   const parts = []
   const re = /\[([^\]]+)\]\((https?:[^)\s]+)\)/g
   let last = 0
@@ -242,7 +247,7 @@ function RegulatedText({ text }) {
     last = m.index + m[0].length
   }
   if (last < text.length) parts.push(text.slice(last))
-  return <div className="disclosure-text">{parts}</div>
+  return <div className={full ? 'disclosure-text full' : 'disclosure-text'}>{parts}</div>
 }
 
 export function DisclosureList({ disclosures, accepted, onToggle }) {
@@ -251,7 +256,7 @@ export function DisclosureList({ disclosures, accepted, onToggle }) {
       {disclosures.map((d) => (
         <div key={d.id}>
           <h3 style={{ marginBottom: 8 }}>{d.title || d.id}</h3>
-          {d.text && <RegulatedText text={d.text} />}
+          {d.text && <RegulatedText text={d.text} links={d.links} />}
           {d.url && (
             <p className="small" style={{ marginTop: 8 }}>
               <a href={d.url} target="_blank" rel="noreferrer">
@@ -273,6 +278,65 @@ export function DisclosureList({ disclosures, accepted, onToggle }) {
     </div>
   )
 }
+
+// Every box for money, units or prices. A browser's own number box quietly
+// turns "1.000,00" into 1 and "1e5" into 100000, so this one is a text box
+// that accepts plain digits only (commas between thousands are fine) and says
+// why when it cannot read what was typed. `onChange` gets a clean number as a
+// string, or '' while the box is empty or unreadable.
+export function parseAmount(text, decimals = 2) {
+  const t = String(text ?? '').trim()
+  if (t === '') return ''
+  if (!/^((\d+|\d{1,3}(,\d{3})+)(\.\d*)?|\.\d+)$/.test(t)) return null
+  const clean = t.replace(/,/g, '').replace(/\.$/, '')
+  const [whole, part = ''] = clean.split('.')
+  if (part.length > decimals || whole.length > 12) return null
+  return clean
+}
+
+export function NumberInput({ value, onChange, decimals = 2, ...props }) {
+  const [text, setText] = useState(String(value ?? ''))
+  const ref = useRef(null)
+  const sent = useRef(String(value ?? ''))
+  useEffect(() => {
+    if (String(value ?? '') !== sent.current) {
+      sent.current = String(value ?? '')
+      setText(sent.current)
+    }
+  }, [value])
+  const problem =
+    parseAmount(text, decimals) !== null
+      ? null
+      : decimals === 0
+        ? 'Whole numbers only, like 100.'
+        : `Digits only, like 1000 or 1000.50 (up to ${decimals} decimal places).`
+  useEffect(() => {
+    ref.current?.setCustomValidity(problem || '')
+  }, [problem])
+  return (
+    <>
+      <input
+        {...props}
+        ref={ref}
+        type="text"
+        inputMode={decimals === 0 ? 'numeric' : 'decimal'}
+        autoComplete="off"
+        value={text}
+        aria-invalid={problem ? true : undefined}
+        onChange={(e) => {
+          const typed = e.target.value
+          setText(typed)
+          sent.current = parseAmount(typed, decimals) ?? ''
+          onChange(sent.current)
+        }}
+      />
+      {problem && <span className="field-error" role="alert">{problem}</span>}
+    </>
+  )
+}
+
+// A message beside the box it is about.
+export const FieldError = ({ children }) => (children ? <span className="field-error" role="alert">{children}</span> : null)
 
 // Keeps a value while it is being typed, so a number field does not fight
 // the person using it.

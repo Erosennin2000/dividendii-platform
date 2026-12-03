@@ -12,8 +12,8 @@
 
 import { Router } from 'express'
 import { verifyWebhookSignature } from '../bluum/signature.js'
-import { webhookEvents, users, gifts, orderTags, notices } from '../db/index.js'
-import { sendMail } from '../mail.js'
+import { webhookEvents, users, gifts, orderTags } from '../db/index.js'
+import { tell } from '../notify.js'
 import { ok, requireStaff } from '../middleware.js'
 import { config } from '../config.js'
 
@@ -154,18 +154,6 @@ function noticeFor(type, d) {
       return { kind: 'offer', title: 'Money returned from an offer', body: 'The money held for your application is back in your wallet.', link: '/money' }
     default:
       return null
-  }
-}
-
-async function tell(userId, notice) {
-  if (!notice) return
-  const user = await users.findById(userId)
-  await notices.add({ userId, ...notice })
-  // Email is best effort. A mail problem must not fail the webhook.
-  if (user?.email) {
-    sendMail({ to: user.email, subject: notice.title, text: `${notice.body}\n\nDividendii Investments` }).catch((e) =>
-      console.error('[webhook] email failed', e.message),
-    )
   }
 }
 

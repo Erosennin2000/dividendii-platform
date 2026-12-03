@@ -11,7 +11,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api, formatMoney, formatPrice, formatQuantity, formatShort, signed, signedPct, tone } from '../api.js'
 import { useLoad, useSession } from '../session.jsx'
 import { Bars, LineChart } from '../components/charts.jsx'
-import { Card, ErrorNote, KV, Loading, Notice, Pill, Ranges, SampleChip, Segmented, useDebounced } from '../components/ui.jsx'
+import { Card, ErrorNote, KV, Loading, Notice, Pill, Ranges, SampleChip, Segmented, useDebounced, NumberInput } from '../components/ui.jsx'
 import { useUi } from '../components/shell.jsx'
 
 const BARS = { '1D': 24, '1W': 7, '1M': 30, '3M': 90, '1Y': 250, '5Y': 300 }
@@ -60,7 +60,7 @@ export default function Asset() {
   const wallet = (wallets.data || []).find((w) => w.currency === a.currency)
   const price = Number(quote?.last_price || a.price)
   const change = Number(quote?.change || 0)
-  const pct = Number(quote?.change_percent || 0)
+  const pct = quote?.change_percent ?? null
   const shown = model?.points?.length ? model.points : null
   const rangeChange = shown ? shown.at(-1).v - shown[0].v : 0
 
@@ -91,7 +91,7 @@ export default function Asset() {
                 </div>
                 <div className="bignum">{formatMoney(price, a.currency)}</div>
                 <div className={`small ${tone(change)}`}>
-                  {signed(change, a.currency)} ({signedPct(pct)}) <span className="muted">today</span>
+                  {pct === null || pct === '' ? <span className="muted">No change figure today</span> : <>{signed(change, a.currency)} ({signedPct(pct)}) <span className="muted">today</span></>}
                 </div>
               </div>
               <div className="small muted right">
@@ -239,7 +239,7 @@ function Ticket({ asset, market, price, trading, holding, wallet, onReview }) {
       <label className="field" style={{ marginTop: 12, marginBottom: 6 }}>
         <span>{byAmount ? 'Amount to spend' : side === 'sell' ? 'Shares to sell' : 'Number of shares'}</span>
         <div style={{ position: 'relative' }}>
-          <input type="number" min="0" inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value)} placeholder={byAmount ? '850000' : '100'} />
+          <NumberInput value={value} onChange={setValue} decimals={byAmount ? 2 : 6} placeholder={byAmount ? '850000' : '100'} />
           <span className="xs muted" style={{ position: 'absolute', right: 12, top: 12 }}>{byAmount ? asset.currency : ''}</span>
         </div>
       </label>

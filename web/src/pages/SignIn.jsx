@@ -70,7 +70,7 @@ export default function SignIn() {
             </Field>
 
             <Field label="Your name" hint="Only needed the first time.">
-              <input type="text" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" />
+              <input type="text" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={80} />
             </Field>
 
             <ErrorNote error={error} />

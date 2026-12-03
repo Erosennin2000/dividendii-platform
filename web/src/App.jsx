@@ -7,9 +7,9 @@
 //                               why it cannot be used
 // A customer can look around while their identity check is still running.
 
-import { Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom'
+import { Link, Navigate, Route, Routes, useLocation, useParams, useSearchParams } from 'react-router-dom'
 import { useSession } from './session.jsx'
-import { Loading } from './components/ui.jsx'
+import { Empty, Loading } from './components/ui.jsx'
 import { Shell } from './components/shell.jsx'
 
 import SignIn from './pages/SignIn.jsx'
@@ -35,7 +35,7 @@ import OfferDetail from './pages/OfferDetail.jsx'
 import Money, { MoneyAccounts, MoneyMove, Transactions } from './pages/MoneyPages.jsx'
 import Gifts from './pages/Gifts.jsx'
 import { AccountSummary, Fees, Preferences, Privacy, Profile, Security, Statements } from './pages/AccountPages.jsx'
-import { Help, Learn, Legal, Tickets } from './pages/HelpPages.jsx'
+import { Help, Learn, Legal, LegalDocument, Tickets } from './pages/HelpPages.jsx'
 import { Fund, News, Notifications, Search, Watchlist } from './pages/DiscoverPages.jsx'
 import { ErrorBoundary, ErrorScreen, Maintenance, OnlineGate, UpdateNeeded, Welcome, Offline } from './pages/StatusPages.jsx'
 
@@ -43,6 +43,19 @@ const ToAsset = () => {
   const { symbol } = useParams()
   return <Navigate to={`/markets/${symbol}`} replace />
 }
+
+// After signing in, go on to the page that was asked for. Only our own paths.
+const AfterSignIn = () => {
+  const [params] = useSearchParams()
+  const next = params.get('next') || '/'
+  return <Navigate to={/^\/(?![\/\\])/.test(next) ? next : '/'} replace />
+}
+
+const NotFound = () => (
+  <Empty title="Page not found" action={<Link className="btn btn-primary" to="/">Go to Home</Link>}>
+    There is no page at this address.
+  </Empty>
+)
 
 export default function App() {
   const { user, loading, stage, canTrade } = useSession()
@@ -64,7 +77,9 @@ export default function App() {
   }
 
   if (!user) {
-    return location.pathname === '/signin' ? <SignIn /> : <Welcome />
+    if (location.pathname === '/signin') return <SignIn />
+    if (location.pathname === '/') return <Welcome />
+    return <Navigate to={`/signin?next=${encodeURIComponent(location.pathname + location.search)}`} replace />
   }
 
   // The account has to exist at Bluum before any screen has anything to show.
@@ -78,7 +93,7 @@ export default function App() {
           <ErrorBoundary key={location.pathname}>
             <Routes>
               <Route path="/" element={<Dashboard />} />
-              <Route path="/signin" element={<Navigate to="/" replace />} />
+              <Route path="/signin" element={<AfterSignIn />} />
               <Route path="/open-account" element={canTrade ? <Navigate to="/" replace /> : <Onboarding />} />
               <Route path="/open-account/status" element={<Onboarding />} />
               <Route path="/search" element={<Search />} />
@@ -128,8 +143,9 @@ export default function App() {
               <Route path="/help/tickets" element={<Tickets />} />
               <Route path="/learn" element={<Learn />} />
               <Route path="/legal" element={<Legal />} />
+              <Route path="/legal/:id" element={<LegalDocument />} />
 
-              <Route path="*" element={<Navigate to="/" replace />} />
+              <Route path="*" element={<NotFound />} />
             </Routes>
           </ErrorBoundary>
         </Shell>

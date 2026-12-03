@@ -9,7 +9,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, formatMoney, formatDate, newKey } from '../api.js'
 import { useLoad, useSession } from '../session.jsx'
-import { Card, Loading, Empty, Notice, ErrorNote, Field, StatusPill, FeeRows, useDebounced } from '../components/ui.jsx'
+import { Card, Loading, Empty, Notice, ErrorNote, Field, StatusPill, FeeRows, useDebounced, NumberInput } from '../components/ui.jsx'
 
 export default function Gifts() {
   const sent = useLoad(() => api.gifts.sent())
@@ -23,8 +23,7 @@ export default function Gifts() {
       </div>
 
       <Notice kind="warn" title="Not finished yet">
-        A gift can be set up and saved, but it cannot be paid for until Bluum confirms how one customer's money reaches
-        another's account. Nobody is charged in the meantime.
+        A gift can be set up and saved, but it cannot be paid for yet. Nobody is charged in the meantime.
       </Notice>
 
       <div className="split">
@@ -149,7 +148,7 @@ function GiftForm({ onDone }) {
       <Card title="Gift saved">
         <div className="stack">
           <Notice kind="info" title="Saved, not yet sent">
-            {done.note || 'This gift is waiting on one answer from Bluum before it can be paid for.'}
+            {done.note || 'This gift cannot be paid for yet.'}
           </Notice>
           <button className="btn btn-primary" onClick={() => setDone(null)}>
             Set up another
@@ -182,7 +181,7 @@ function GiftForm({ onDone }) {
         </Field>
 
         <Field label={`How much (${currency})`}>
-          <input type="number" min="0" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} required />
+          <NumberInput value={amount} onChange={setAmount} required />
         </Field>
 
         <Field label="Who it is for" hint="They need a Dividendii account already.">
@@ -210,9 +209,17 @@ function GiftForm({ onDone }) {
           </div>
         )}
 
+        {estimate && meta && !meta.enough_cash && (
+          <div style={{ marginBottom: 12 }}>
+            <Notice kind="warn">
+              Not enough cash for this gift and its fee. You have {formatMoney(meta.wallet_available, currency)}. <Link to="/money">Add money</Link>
+            </Notice>
+          </div>
+        )}
+
         <ErrorNote error={error} />
 
-        <button className="btn btn-primary btn-block" disabled={busy || !canTrade || !estimate || !toEmail}>
+        <button className="btn btn-primary btn-block" disabled={busy || !canTrade || !estimate || !toEmail || !meta?.enough_cash}>
           {busy ? 'Saving…' : 'Set up this gift'}
         </button>
       </form>

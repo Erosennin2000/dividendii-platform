@@ -3,10 +3,10 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
-import { api, formatPrice, formatShort, signedPct, tone } from '../api.js'
+import { api, formatMoney, formatPrice, formatShort, signedPct, tone } from '../api.js'
 import { useLoad, useSession } from '../session.jsx'
 import { Icon, Spark } from './charts.jsx'
-import { Segmented, useDebounced } from './ui.jsx'
+import { NumberInput, Segmented, useDebounced } from './ui.jsx'
 
 // ---------------------------------------------------------------------------
 // What the frame shares with the screens inside it
@@ -301,7 +301,18 @@ function QuickOrder() {
   const navigate = useNavigate()
   const [side, setSide] = useState('buy')
   const [qty, setQty] = useState('100')
-  const row = ui.watch.find((r) => r.symbol === ui.symbol)
+  const watched = ui.watch.find((r) => r.symbol === ui.symbol)
+  // A company that is not on the watchlist still has a price.
+  const [looked, setLooked] = useState(null)
+  useEffect(() => {
+    if (!ui.symbol || watched) return
+    let live = true
+    api.market.asset(ui.symbol)
+      .then((r) => live && setLooked({ symbol: ui.symbol, price: r.data?.quote?.last_price || r.data?.asset?.price, currency: r.data?.asset?.currency }))
+      .catch(() => {})
+    return () => { live = false }
+  }, [ui.symbol, watched])
+  const row = watched || (looked?.symbol === ui.symbol && looked.price ? looked : null)
   const total = row ? Number(row.price) * Math.max(Number(qty) || 0, 0) : 0
   const qtyProblem = !(Number(qty) > 0) ? 'Enter a number greater than zero.' : Number(qty) > 100000000 ? 'That number is too large.' : null
 
@@ -321,21 +332,21 @@ function QuickOrder() {
         ]}
       />
       <label htmlFor="qo-qty">Number of shares</label>
-      <input id="qo-qty" type="number" min="0" inputMode="decimal" value={qty} onChange={(e) => setQty(e.target.value)} />
+      <NumberInput id="qo-qty" value={qty} onChange={setQty} decimals={6} />
       <div className="kvx">
         <span>Price</span>
-        <b>{row ? `${row.currency} ${formatPrice(row.price)}` : '—'}</b>
+        <b>{row ? formatMoney(row.price, row.currency) : '—'}</b>
       </div>
       <div className="kvx">
         <span>{side === 'buy' ? 'You pay about' : 'You get about'}</span>
-        <b>{row ? `${row.currency} ${formatPrice(total)}` : '—'}</b>
+        <b>{row ? formatMoney(total, row.currency) : '—'}</b>
       </div>
       <button
-        className="btn btn-primary btn-block"
+        className={`btn btn-block ${side === 'sell' ? 'btn-sell' : 'btn-primary'}`}
         disabled={!ui.symbol || Boolean(qtyProblem)}
         onClick={() => navigate(`/order/${ui.symbol}?side=${side}&qty=${encodeURIComponent(qty)}&review=1`, { state: Date.now() })}
       >
-        Review order
+        Review {side} order
       </button>
       <p className="fine">{qtyProblem || 'You see the full cost before you confirm.'}</p>
     </div>

@@ -9,6 +9,7 @@ import { Router } from 'express'
 import { portfolios } from '../bluum/api.js'
 import { route, badRequest } from '../errors.js'
 import { requireInvestor, idempotent, ok, logAction } from '../middleware.js'
+import { tellSample } from '../notify.js'
 
 const router = Router()
 
@@ -44,7 +45,9 @@ router.post(
   requireInvestor,
   route(async (req, res) => {
     if (!req.body?.ptf_id) throw badRequest('Choose a portfolio.')
-    if (!(Number(req.body?.amount) > 0)) throw badRequest('Enter how much you want to invest.')
+    if (req.body?.side === 'sell') {
+      if (!(Number(req.body?.units) > 0)) throw badRequest('Enter how many units to sell.')
+    } else if (!(Number(req.body?.amount) > 0)) throw badRequest('Enter how much you want to invest.')
     ok(res, await portfolios.estimateOrder(req.user.investor_id, req.body))
   }),
 )
@@ -66,6 +69,10 @@ router.post(
       units: units ? String(units) : undefined,
     })
     logAction(req, 'portfolio_order.placed', `${order.id} ${side} ${ptf_id}`)
+    await tellSample(req.user.id, {
+      kind: 'trade', title: side === 'sell' ? 'Portfolio sale placed' : 'Portfolio purchase placed',
+      body: `Your ${side === 'sell' ? 'sale' : 'purchase'} of a portfolio has been placed.`, link: '/collections',
+    })
     ok(res, order)
   }),
 )

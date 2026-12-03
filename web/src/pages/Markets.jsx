@@ -2,8 +2,8 @@
 // side, with indexes and the day's biggest moves beside them.
 // Bonds are deliberately elsewhere; their prices mean something different.
 
-import { useMemo, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { useMemo } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api, formatMoney, formatPrice, signedPct, tone } from '../api.js'
 import { useLoad } from '../session.jsx'
 import { Card, Empty, ErrorNote, Loading, PageHead, Tabs } from '../components/ui.jsx'
@@ -24,8 +24,13 @@ const PLACES = [
 const NAME = { ng: 'Nigeria', us: 'the United States', ke: 'Kenya' }
 
 export default function Markets() {
-  const [kind, setKind] = useState('equity')
-  const [place, setPlace] = useState('ng')
+  // The tabs are kept in the address, so Back and refresh keep your place.
+  const [params, setParams] = useSearchParams()
+  const kind = KINDS.some((k) => k.value === params.get('kind')) ? params.get('kind') : 'equity'
+  const place = PLACES.some((p) => p.value === params.get('place')) ? params.get('place') : 'ng'
+  const keep = (key, value) => setParams((prev) => { const p = new URLSearchParams(prev); p.set(key, value); return p }, { replace: true })
+  const setKind = (v) => keep('kind', v)
+  const setPlace = (v) => keep('place', v)
   const ui = useUi()
   const navigate = useNavigate()
 
@@ -45,7 +50,7 @@ export default function Markets() {
   const otherPlace = place === 'ng' ? 'us' : 'ng'
   const alsoList = (assets.data || []).filter((a) => a.class === kind && a.country === otherPlace).slice(0, 3)
 
-  const movers = [...(rows.data || [])].sort((a, b) => Math.abs(b.change_pct) - Math.abs(a.change_pct)).slice(0, 3)
+  const movers = [...(rows.data || [])].sort((a, b) => Math.abs(b.change_pct ?? 0) - Math.abs(a.change_pct ?? 0)).slice(0, 3)
 
   return (
     <div className="stack">

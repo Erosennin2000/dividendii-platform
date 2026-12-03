@@ -2,7 +2,7 @@
 //
 // Bluum covers accounts, money, trading, bonds, offers, portfolios and
 // positions. The approved design also has a watchlist, price alerts, news,
-// goals, auto-invest, statements, support tickets, preferences and more. None
+// goals, auto-invest, statements, preferences and more. None
 // of those exist at Bluum, so they live here, on invented sample data, and
 // every response says so (meta.sample = true) so a screen can show it.
 //
@@ -17,7 +17,8 @@ import { assets, investors, wallets, positions, orders, deposits, offerings, por
 import { route, badRequest, notFound } from '../errors.js'
 import { requireUser, requireInvestor, ok } from '../middleware.js'
 import { config } from '../config.js'
-import { users, notices } from '../db/index.js'
+import { users, notices, userData } from '../db/index.js'
+import { sendMail } from '../mail.js'
 import { sampleWalk } from '../bluum/mock.js'
 import { isMarketOpen } from '../market-hours.js'
 
@@ -80,17 +81,6 @@ function seedFor(user) {
       { id: id('pln'), what: 'NVDA', kind: 'equity', amount: '200', currency: 'USD', every: 'two weeks', next: daysAhead(5), status: 'active', from: 'Dollar wallet' },
     ],
     maturityPlans: { FGN2027: 'wallet' },
-    tickets: [
-      {
-        id: 'TCK-1042', subject: 'Deposit not showing', status: 'replied', updated_at: daysAgo(2, 11),
-        messages: [
-          { from: 'you', at: daysAgo(2, 9), text: 'I sent ₦500,000 from GTBank this morning. Reference DVD-4821-AX7.' },
-          { from: 'dividendii', at: daysAgo(2, 11), text: 'Thanks. We can see the transfer and it will show in your wallet by 3pm today.' },
-        ],
-      },
-      { id: 'TCK-1019', subject: 'Change my phone number', status: 'closed', updated_at: daysAgo(9), messages: [{ from: 'you', at: daysAgo(10), text: 'Please change my phone number.' }, { from: 'dividendii', at: daysAgo(9), text: 'Done. You can check it under Profile.' }] },
-      { id: 'TCK-0987', subject: 'Question about FGN 2034', status: 'closed', updated_at: daysAgo(17), messages: [{ from: 'you', at: daysAgo(18), text: 'When is the next coupon?' }, { from: 'dividendii', at: daysAgo(17), text: 'The next coupon is on 15 March 2027.' }] },
-    ],
     preferences: {
       notify: { orders: true, money: true, offers: true, statements: true, news: false },
       language: 'English', home_currency: 'NGN', theme: 'Light', gain_colour: 'Green up, red down',
@@ -153,18 +143,18 @@ const HELP_TOPICS = [
 ]
 const HELP_ARTICLES = [
   { id: 'h1', title: 'What is a market order and what is a limit order?', topic: 'Buying and selling', body: 'A market order buys or sells straight away at the best price available. A limit order only runs at the price you set, or a better one. If the market never reaches your price, a limit order does not run.' },
-  { id: 'h2', title: 'How long do withdrawals take?', topic: 'Adding money', body: 'Withdrawals to a bank account in your name usually reach it within one banking day. Each one needs an email code. [TO CONFIRM: real timings from Bluum and the bank]' },
+  { id: 'h2', title: 'How long do withdrawals take?', topic: 'Adding money', body: 'Withdrawals to a bank account in your name usually reach it within one banking day.' },
   { id: 'h3', title: 'When do I get my dividend?', topic: 'Your account', body: 'The company sets the payment date. The money arrives in the wallet of the currency it pays in, and you see it under Transactions.' },
   { id: 'h4', title: 'What is a public offer?', topic: 'Bonds and offers', body: 'A public offer lets you apply for shares before they list. Your money is held until allotment, and applying is a request, not a guarantee of shares.' },
 ]
 const FEES = [
   ['Buying or selling Nigerian shares', '0.50% of the amount', 'Each order'],
-  ['Buying or selling US shares and ETFs', '[TO CONFIRM]', 'Each order'],
-  ['Buying or selling Kenyan shares', '[TO CONFIRM]', 'Each order'],
-  ['Bonds', '[TO CONFIRM]', 'Each order'],
-  ['Public offers and IPOs', '[TO CONFIRM]', 'On allotment'],
+  ['Buying or selling US shares and ETFs', 'Not set yet', 'Each order'],
+  ['Buying or selling Kenyan shares', 'Not set yet', 'Each order'],
+  ['Bonds', 'Not set yet', 'Each order'],
+  ['Public offers and IPOs', 'Not set yet', 'On allotment'],
   ['Adding money by bank transfer', '₦0', 'Each deposit'],
-  ['Withdrawals', '[TO CONFIRM]', 'Each withdrawal'],
+  ['Withdrawals', 'Not set yet', 'Each withdrawal'],
 ]
 const MODELS = {
   'Steady income': { shares: 30, bonds: 45, cash: 15, offers: 10 },
@@ -172,13 +162,13 @@ const MODELS = {
   Growth: { shares: 70, bonds: 10, cash: 10, offers: 10 },
 }
 const NOTIFICATIONS = [
-  { id: 'nt1', kind: 'orders', title: 'Order filled', body: 'NVDA · $1,500.00', status: 'Filled', at: 0.5, group: 'Today' },
-  { id: 'nt2', kind: 'orders', title: 'Order accepted', body: 'MTNN · ₦850,000.00', status: 'Accepted', at: 1, group: 'Today' },
-  { id: 'nt3', kind: 'account', title: 'Account approved', body: 'Trading is now open', status: '', at: 2, group: 'Today' },
-  { id: 'nt4', kind: 'money', title: 'Dividend received', body: 'MTNN · +₦312,500.00', status: '', at: 72, group: 'Earlier this week' },
-  { id: 'nt5', kind: 'offers', title: 'Offer closing soon', body: 'Lekki Logistics Plc closes in 3 days', status: 'Closing soon', at: 80, group: 'Earlier this week' },
-  { id: 'nt6', kind: 'money', title: 'Statement ready', body: 'October 2026 statement', status: 'Download', at: 90, group: 'Earlier this week' },
-  { id: 'nt7', kind: 'money', title: 'Money added', body: 'Bank transfer · ₦2,000,000.00', status: 'Settled', at: 96, group: 'Earlier this week' },
+  { id: 'nt1', to: '/orders', kind: 'orders', title: 'Order filled', body: 'NVDA · $1,500.00', status: 'Filled', at: 0.5, group: 'Today' },
+  { id: 'nt2', to: '/orders', kind: 'orders', title: 'Order accepted', body: 'MTNN · ₦850,000.00', status: 'Accepted', at: 1, group: 'Today' },
+  { id: 'nt3', to: '/account', kind: 'account', title: 'Account approved', body: 'Trading is now open', status: '', at: 2, group: 'Today' },
+  { id: 'nt4', to: '/money/transactions', kind: 'money', title: 'Dividend received', body: 'MTNN · +₦312,500.00', status: '', at: 72, group: 'Earlier this week' },
+  { id: 'nt5', to: '/offers', kind: 'offers', title: 'Offer closing soon', body: 'Lekki Logistics Plc closes in 3 days', status: 'Closing soon', at: 80, group: 'Earlier this week' },
+  { id: 'nt6', to: '/account/statements', kind: 'money', title: 'Statement ready', body: 'October 2026 statement', status: 'Download', at: 90, group: 'Earlier this week' },
+  { id: 'nt7', to: '/money/transactions', kind: 'money', title: 'Money added', body: 'Bank transfer · ₦2,000,000.00', status: 'Settled', at: 96, group: 'Earlier this week' },
 ]
 const hoursAgo = (h) => new Date(Date.now() - h * 36e5).toISOString()
 
@@ -219,7 +209,8 @@ async function rowsFor(symbols) {
       country: a?.country,
       class: a?.class,
       price,
-      change_pct: Number(q?.change_percent ?? 0),
+      // No figure is better than a made-up 0.00%.
+      change_pct: q?.change_percent === undefined || q?.change_percent === null || q?.change_percent === '' ? null : Number(q.change_percent),
       spark: price ? series(symbol, price, 14) : [],
     }
   })
@@ -441,8 +432,8 @@ router.get('/calendar', (_req, res) => sample(res, CALENDAR))
 router.get('/goals', requireUser, (req, res) => sample(res, mine(req).goals))
 router.post('/goals', requireUser, (req, res) => {
   const { name, target, currency, by } = req.body || {}
-  if (!name || !(Number(target) > 0) || !by) throw badRequest('Give the goal a name, a target and a date.')
-  const goal = { id: id('gol'), name: String(name).slice(0, 60), currency: currency || 'NGN', target: String(Number(target)), saved: '0', by, funded_from: [], parts: [] }
+  if (!String(name || '').trim() || !(Number(target) > 0) || !by) throw badRequest('Give the goal a name, a target and a date.')
+  const goal = { id: id('gol'), name: String(name).trim().slice(0, 60), currency: currency || 'NGN', target: String(Number(target)), saved: '0', by, funded_from: [], parts: [] }
   mine(req).goals.push(goal)
   sample(res, goal)
 })
@@ -560,8 +551,12 @@ router.get('/contract-note/:id', requireInvestor, async (req, res) =>
 )
 router.get('/fees', (_req, res) => sample(res, FEES.map(([what, fee, when]) => ({ what, fee, when }))))
 
+// A name that has been checked against an ID is not the customer's to edit.
+const nameLocked = (user) => ['active', 'under_review', 'suspended'].includes(String(user.investor_status || '').toLowerCase())
+
 router.get('/profile', requireUser, (req, res) =>
   sample(res, {
+    name_locked: nameLocked(req.user),
     name: req.user.name || '', email: req.user.email, phone: '', country: 'Nigeria', tax_number: '',
     date_of_birth: '', address: { street: '', city: '', state: '', country: 'Nigeria' },
     account_number: 'DVD-0004821', account_type: 'Individual', markets: config.markets,
@@ -577,8 +572,13 @@ router.put(
   '/profile',
   requireUser,
   route(async (req, res) => {
-    const name = String(req.body?.name || '').trim().slice(0, 80)
-    if (name && users.update) await users.update(req.user.id, { name }).catch(() => {})
+    const name = String(req.body?.name || '').trim().replace(/\s+/g, ' ')
+    if (!name) throw badRequest('Enter your name.')
+    if (name === (req.user.name || '')) return sample(res, { saved: true })
+    if (nameLocked(req.user)) throw badRequest('Your name was checked against your ID, so it cannot be changed here. Ask support to change it.')
+    if (name.length > 80) throw badRequest('That name is too long. Use 80 characters or fewer.')
+    if (!/\p{L}{2}/u.test(name) || /[0-9<>@]/.test(name)) throw badRequest('Enter your name using letters.')
+    await users.update(req.user.id, { name })
     sample(res, { saved: true })
   }),
 )
@@ -610,17 +610,22 @@ router.post('/security/sign-out-others', requireUser, (req, res) => {
   sample(res, m.devices)
 })
 
-router.get('/preferences', requireUser, (req, res) => sample(res, mine(req).preferences))
-router.put('/preferences', requireUser, (req, res) => {
-  const m = mine(req)
+// Preferences are kept in the database, so they are still there tomorrow.
+async function preferencesOf(req) {
+  const defaults = structuredClone(mine(req).preferences)
+  const saved = (await userData.get(req.user.id, 'preferences')) || {}
+  return { ...defaults, ...saved, notify: { ...defaults.notify, ...saved.notify }, privacy: { ...defaults.privacy, ...saved.privacy } }
+}
+router.get('/preferences', requireUser, route(async (req, res) => sample(res, await preferencesOf(req))))
+router.put('/preferences', requireUser, route(async (req, res) => {
   const b = req.body || {}
-  if (b.notify) Object.assign(m.preferences.notify, b.notify)
-  if (b.privacy) Object.assign(m.preferences.privacy, b.privacy)
-  for (const k of ['language', 'home_currency', 'theme', 'gain_colour', 'default_order_type', 'confirm_before_trading']) {
-    if (b[k] !== undefined) m.preferences[k] = b[k]
-  }
-  sample(res, m.preferences)
-})
+  const saved = (await userData.get(req.user.id, 'preferences')) || {}
+  for (const k of ['orders', 'money']) if (typeof b.notify?.[k] === 'boolean') saved.notify = { ...saved.notify, [k]: b.notify[k] }
+  if (['market', 'limit'].includes(b.default_order_type)) saved.default_order_type = b.default_order_type
+  if (['NGN', 'USD', 'KES'].includes(b.home_currency)) saved.home_currency = b.home_currency
+  await userData.set(req.user.id, 'preferences', saved)
+  sample(res, await preferencesOf(req))
+}))
 router.post('/privacy/export', requireUser, (_req, res) => sample(res, { requested: true, within_days: 30 }))
 router.post('/privacy/close', requireUser, (_req, res) =>
   sample(res, { started: true, blockers: ['Sell or move your holdings', 'Withdraw your cash', 'Cancel open orders'] }),
@@ -640,47 +645,48 @@ router.get('/help/:id', (req, res) => {
   sample(res, a)
 })
 
-router.get('/tickets', requireUser, (req, res) => sample(res, mine(req).tickets))
-router.post('/tickets', requireUser, (req, res) => {
-  const { subject, message } = req.body || {}
+// Support requests. Saved for the customer, and emailed to the support
+// address when SUPPORT_EMAIL is set.
+const ticketsOf = async (userId) => (await userData.get(userId, 'tickets')) || []
+async function tellSupport(user, ticket, text) {
+  if (!config.supportEmail) return
+  await sendMail({
+    to: config.supportEmail,
+    subject: `${ticket.id}: ${ticket.subject}`,
+    text: `From: ${user.name || ''} <${user.email}>\n\n${text}`,
+  }).catch((e) => console.error('[support] email failed', e.message))
+}
+router.get('/tickets', requireUser, route(async (req, res) => ok(res, await ticketsOf(req.user.id))))
+router.post('/tickets', requireUser, route(async (req, res) => {
+  const subject = String(req.body?.subject || '').trim().slice(0, 100)
+  const message = String(req.body?.message || '').trim().slice(0, 2000)
   if (!subject || !message) throw badRequest('Add a subject and a message.')
-  const m = mine(req)
-  const ticket = {
-    id: `TCK-${1043 + m.tickets.length}`, subject: String(subject).slice(0, 100), status: 'open', updated_at: new Date().toISOString(),
-    messages: [{ from: 'you', at: new Date().toISOString(), text: String(message).slice(0, 2000) }],
-  }
-  m.tickets.unshift(ticket)
-  sample(res, ticket)
-})
-router.post('/tickets/:id/reply', requireUser, (req, res) => {
-  const t = mine(req).tickets.find((x) => x.id === req.params.id)
+  const list = await ticketsOf(req.user.id)
+  if (list.length >= 50) throw badRequest('You have many requests open already. Please reply to one of them.')
+  const now = new Date().toISOString()
+  const ticket = { id: `TCK-${randomUUID().slice(0, 6).toUpperCase()}`, subject, status: 'open', updated_at: now, messages: [{ from: 'you', at: now, text: message }] }
+  await userData.set(req.user.id, 'tickets', [ticket, ...list])
+  await tellSupport(req.user, ticket, message)
+  ok(res, ticket)
+}))
+router.post('/tickets/:id/reply', requireUser, route(async (req, res) => {
+  const list = await ticketsOf(req.user.id)
+  const t = list.find((x) => x.id === req.params.id)
   if (!t) throw notFound('No such ticket.')
-  if (!req.body?.message) throw badRequest('Write a message first.')
-  t.messages.push({ from: 'you', at: new Date().toISOString(), text: String(req.body.message).slice(0, 2000) })
+  const message = String(req.body?.message || '').trim().slice(0, 2000)
+  if (!message) throw badRequest('Write a message first.')
+  t.messages.push({ from: 'you', at: new Date().toISOString(), text: message })
   t.status = 'open'
   t.updated_at = new Date().toISOString()
-  sample(res, t)
-})
+  await userData.set(req.user.id, 'tickets', list)
+  await tellSupport(req.user, t, message)
+  ok(res, t)
+}))
 
 router.get('/learn', (_req, res) => sample(res, { lessons: LEARN, glossary: GLOSSARY.map(([term, meaning]) => ({ term, meaning })) }))
 
-router.get('/legal', (_req, res) =>
-  sample(res, {
-    documents: [
-      { title: 'Terms of use', note: 'Version 1.0' }, { title: 'Privacy policy', note: 'Updated 20 Nov 2026' },
-      { title: 'Risk disclosure', note: 'Values can go down as well as up' }, { title: 'Fee schedule', note: '' },
-      { title: 'Complaints procedure', note: '' },
-    ],
-    company: [
-      ['Company', 'Dividendii Investments Ltd'], ['Registration', 'RC [NUMBER]'], ['Registered office', '[ADDRESS]'],
-      ['Regulator', '[SEC REGISTRATION TO CONFIRM]'], ['Custody and trading partner', 'Bluum Finance'],
-    ],
-    app: { version: '1.0.0', released: '2026-11-27' },
-  }),
-)
-
 router.get('/rewards', requireUser, (_req, res) =>
-  sample(res, { invite_code: 'ADAEZE-4821', invited: 3, joined: 2, reward: '[TO CONFIRM: reward and its terms]' }),
+  sample(res, { invite_code: 'ADAEZE-4821', invited: 3, joined: 2, reward: 'The reward and its terms are not set yet.' }),
 )
 
 router.get('/funds', (_req, res) =>
@@ -690,7 +696,7 @@ router.get('/funds', (_req, res) =>
       currency: 'NGN', nav: 104.82, nav_change: 0.04, nav_change_pct: 0.04, as_of: '2026-11-25', min_first: '10000', min_next: '5000',
       returns: [['1 month', 1.1, 0.9], ['3 months', 3.4, 2.9], ['1 year', 13.9, 12.1], ['3 years', 11.2, 10.4]],
       holds: [['Treasury bills', 46], ['Short bonds', 28], ['Bank deposits', 20], ['Cash', 6]],
-      facts: [['Objective', 'Steady income'], ['Risk', 'Low to medium'], ['Benchmark', 'Sample index'], ['Manager', '[FUND MANAGER]'], ['Size', '₦12.4bn'], ['Fees', '[TO CONFIRM]'], ['Minimum', '₦10,000 then ₦5,000']],
+      facts: [['Objective', 'Steady income'], ['Risk', 'Low to medium'], ['Benchmark', 'Sample index'], ['Manager', 'Not chosen yet'], ['Size', '₦12.4bn'], ['Fees', 'Not set yet'], ['Minimum', '₦10,000 then ₦5,000']],
       documents: [['Fund fact sheet', 2], ['Prospectus', 48], ['Annual report', 36]],
       history: series('SNIF', 104.82, 60, 0.0008),
     },

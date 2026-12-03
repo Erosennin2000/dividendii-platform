@@ -40,10 +40,10 @@ export default function Bonds() {
         ) : bonds.error ? (
           <div className="card-body">
             <ErrorNote error={bonds.error} onRetry={bonds.reload} />
-            <p className="small muted" style={{ marginTop: 10 }}>Bond trading is switched on per account at Bluum. If this keeps failing, it may not be enabled yet.</p>
+            <p className="small muted" style={{ marginTop: 10 }}>Bonds may not be available on your account yet.</p>
           </div>
         ) : !list.length ? (
-          <Empty title="No bonds here yet">Bond trading has to be switched on by Bluum for this market before anything appears.</Empty>
+          <Empty title="No bonds here yet">Bonds are not available for this market yet.</Empty>
         ) : (
           <table>
             <thead>

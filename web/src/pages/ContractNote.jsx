@@ -41,7 +41,7 @@ export default function ContractNote() {
             </table>
             <div className="card-body"><p className="xs muted">Prices and exchange charges follow the exchange rules on the trade date. This note is your record of the trade.</p></div>
           </Card>
-          <SampleNote>The fills on this note are sample data. A live note is built from the real fills Bluum reports for the order.</SampleNote>
+          <SampleNote>The fills on this note are sample data. A real note shows the actual fills for your order.</SampleNote>
         </div>
         <div className="stack">
           <Card title="Costs">

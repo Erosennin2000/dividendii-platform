@@ -11,12 +11,12 @@ const OPEN = ['pending', 'partial', 'pending_cancel']
 export default function OrderDetail() {
   const { id } = useParams()
   const { isSampleData } = useSession()
-  const order = useLoad(() => api.trade.orders().then((r) => ({ data: (r.data || []).find((o) => o.id === id) || null })), [id])
+  const order = useLoad(() => api.trade.orders().then((r) => ({ data: { found: (r.data || []).find((o) => o.id === id) || null } })), [id])
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState(null)
-  const o = order.data
+  const o = order.data?.found
 
-  if (order.loading && !o) return <Loading rows={5} />
+  if (order.loading && !order.data) return <Loading rows={5} />
   if (order.error) return <ErrorNote error={order.error} onRetry={order.reload} />
   if (!o) return <Notice kind="warn" title="We could not find that order"><Link to="/orders">Back to orders</Link></Notice>
 
@@ -86,7 +86,7 @@ export default function OrderDetail() {
         <Card title="Order">
           <KV k="Company" v={o.symbol} />
           <KV k="Side" v={o.side === 'buy' ? 'Buy' : 'Sell'} />
-          <KV k="Type" v={o.type === 'limit' ? `Limit ${o.limit_price ? formatPrice(o.limit_price) : ''}` : 'Market order'} />
+          <KV k="Type" v={o.type === 'limit' ? `Limit ${!o.limit_price ? '' : ['bond', 'bill', 'note'].includes(o.asset_class) ? `${formatPrice(o.limit_price)}%` : formatMoney(o.limit_price, o.currency)}` : 'Market order'} />
           <KV k="Amount" v={o.order_value ? formatMoney(o.order_value, o.currency) : '—'} />
           <KV k="Fee" v={o.fee ? formatMoney(o.fee, o.currency) : '—'} />
           <KV k="Status" v={<StatusPill status={o.status} />} />

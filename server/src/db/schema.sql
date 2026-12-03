@@ -143,3 +143,13 @@ CREATE TABLE IF NOT EXISTS mock_state (
   data       TEXT NOT NULL,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Small things kept per customer: account opening progress (never the tax
+-- number), preferences and support tickets.
+CREATE TABLE IF NOT EXISTS user_data (
+  user_id    TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  key        TEXT NOT NULL,
+  data       JSONB NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, key)
+);

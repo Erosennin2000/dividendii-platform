@@ -162,7 +162,7 @@ if (deposit) {
 // US dollars too, so the fractional buy and the bond order have cash behind
 // them. ACH completes at once in the sample data.
 await step('a US dollar deposit lands', async () => {
-  const fs = await call('POST', '/api/money/funding-sources', { type: 'manual', currency: 'USD', bank_name: 'Sample Bank', account_holder_name: 'Smoke Tester', account_number: '12345678' })
+  const fs = await call('POST', '/api/money/funding-sources', { type: 'manual', currency: 'USD', bank_name: 'Sample Bank', account_holder_name: 'Smoke Tester', account_number: '12345678', routing_number: '110000000' })
   return call('POST', '/api/money/deposits', { amount: '5000', currency: 'USD', method: 'ach', funding_source_id: fs.data.id })
 }, (r) => `${r.data.currency} ${r.data.amount} ${r.data.status}`)
 
@@ -365,7 +365,7 @@ for (const [name, path] of [
   ['goals', '/api/extras/goals'], ['auto-invest plans', '/api/extras/plans'], ['statements', '/api/extras/statements'],
   ['fees', '/api/extras/fees'], ['profile', '/api/extras/profile'], ['security', '/api/extras/security'],
   ['preferences', '/api/extras/preferences'], ['help', '/api/extras/help'], ['tickets', '/api/extras/tickets'],
-  ['learn', '/api/extras/learn'], ['legal', '/api/extras/legal'], ['funds', '/api/extras/funds'],
+  ['learn', '/api/extras/learn'], ['legal', '/api/account/documents'], ['funds', '/api/extras/funds'],
 ]) {
   await step(`extras: ${name}`, async () => {
     const r = await call('GET', path)

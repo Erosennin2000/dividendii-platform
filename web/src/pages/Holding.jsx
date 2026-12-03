@@ -23,6 +23,8 @@ export default function Holding() {
   const d = detail.data
   const pct = Number(p.total_cost_basis) ? (Number(p.unrealized_pl) / Number(p.total_cost_basis)) * 100 : 0
   const mode = setting || d?.setting || 'cash'
+  // A bond is counted by face value and priced as a percentage of it.
+  const isBond = ['bond', 'bill', 'note'].includes(p.class || p.asset_class)
 
   async function save() {
     await api.extras.setDividend(symbol, mode)
@@ -32,19 +34,24 @@ export default function Holding() {
 
   return (
     <div className="stack">
-      <PageHead title={`Your ${symbol}`} sub={`${row?.name || ''}${d ? ` · bought over ${d.purchases.length} trades` : ''}`} back={{ to: '/portfolio', label: 'Portfolio' }}>
-        <Link className="btn btn-danger" to={`/order/${symbol}?side=sell`}>Sell</Link>
-        <Link className="btn btn-primary" to={`/order/${symbol}?side=buy`}>Buy more</Link>
+      <PageHead title={`Your ${symbol}`} sub={`${row?.name || ''}${d && !isBond ? ` · bought over ${d.purchases.length} trades` : ''}`} back={{ to: '/portfolio', label: 'Portfolio' }}>
+        {isBond ? <Link className="btn btn-primary" to={`/bonds/${symbol}`}>Buy or sell</Link> : <>
+          <Link className="btn btn-danger" to={`/order/${symbol}?side=sell`}>Sell</Link>
+          <Link className="btn btn-primary" to={`/order/${symbol}?side=buy`}>Buy more</Link>
+        </>}
       </PageHead>
 
       <div className="grid g3">
         <div className="tile"><div className="lab">Value</div><div className="big">{formatMoney(p.market_value, p.currency, { decimals: 0 })}</div><div className={`sub ${tone(row?.change_pct)}`}>{row ? `${signedPct(row.change_pct)} today` : ' '}</div></div>
         <div className="tile"><div className="lab">Total gain</div><div className={`big ${tone(p.unrealized_pl)}`}>{signed(p.unrealized_pl, p.currency, { decimals: 0 })}</div><div className={`sub ${tone(pct)}`}>{signedPct(pct, 1)}</div></div>
-        <div className="tile"><div className="lab">Average cost</div><div className="big">{formatMoney(p.average_cost_basis, p.currency)}</div><div className="sub muted">{formatQuantity(p.quantity)} shares</div></div>
+        {isBond
+          ? <div className="tile"><div className="lab">Average cost</div><div className="big">{Number(p.quantity) ? `${((Number(p.total_cost_basis) / Number(p.quantity)) * 100).toFixed(2)}%` : '—'}</div><div className="sub muted">of {formatMoney(p.quantity, p.currency)} face value, interest included</div></div>
+          : <div className="tile"><div className="lab">Average cost</div><div className="big">{formatMoney(p.average_cost_basis, p.currency)}</div><div className="sub muted">{formatQuantity(p.quantity)} shares</div></div>}
       </div>
 
       <div className="split">
         <div className="stack">
+          {isBond ? <Card title="This bond"><p className="small muted">Coupons and the maturity date are on <Link to={`/bonds/${symbol}`}>the bond's page</Link>.</p></Card> : <>
           <Card title={<>Your purchases <SampleChip /></>} flush>
             {detail.loading ? <div className="card-body"><Loading rows={3} /></div> : (
               <table>
@@ -62,8 +69,10 @@ export default function Holding() {
               <div className="list-row" key={a.what + a.date}><div className="grow"><div style={{ fontWeight: 600, color: 'var(--ink)' }}>{a.what}</div><div className="xs muted">{formatDate(a.date)}</div></div><strong>{formatMoney(a.amount, p.currency, { decimals: 0 })}</strong></div>
             ))}
           </Card>
+          </>}
         </div>
         <div className="stack">
+          {!isBond && <>
           <Card title="Dividend settings">
             <p className="small muted" style={{ marginBottom: 10 }}>When {symbol} pays you. Reinvesting buys more {symbol} on the day the dividend arrives.</p>
             <Segmented value={mode} onChange={setSetting} label="Dividend" options={[{ value: 'cash', label: 'Pay me cash' }, { value: 'reinvest', label: 'Reinvest' }]} />
@@ -75,6 +84,7 @@ export default function Holding() {
             <KV k="Paid this year" v={d ? formatMoney(d.dividends.paid_this_year, p.currency, { decimals: 0 }) : '—'} />
             <KV k="Next payment" v={d ? formatDate(d.dividends.next_payment) : '—'} />
           </Card>
+          </>}
         </div>
       </div>
     </div>

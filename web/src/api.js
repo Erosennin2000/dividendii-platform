@@ -57,6 +57,11 @@ export const api = {
   account: {
     status: () => get('/account/status'),
     openInvestor: (details) => post('/account/investor', details),
+    draft: () => get('/account/draft'),
+    saveDraft: (step, fields) => request('PUT', '/account/draft', { body: { step, fields } }),
+    agreements: () => get('/account/agreements'),
+    documents: () => get('/account/documents'),
+    document: (id) => get(`/account/documents/${encodeURIComponent(id)}`),
     disclosures: (params) => get('/account/disclosures', params),
     outstanding: (step, route) => get('/account/disclosures/outstanding', { step, route }),
     accept: (acceptances) => post('/account/disclosures/accept', { acceptances }),
@@ -192,7 +197,6 @@ export const api = {
     newTicket: (t) => post('/extras/tickets', t),
     replyTicket: (id, message) => post(`/extras/tickets/${id}/reply`, { message }),
     learn: () => get('/extras/learn'),
-    legal: () => get('/extras/legal'),
     rewards: () => get('/extras/rewards'),
     funds: () => get('/extras/funds'),
   },
@@ -245,7 +249,8 @@ export function formatShort(amount, currency = 'NGN') {
 }
 
 export const signed = (n, currency, opts) => `${Number(n) > 0 ? '+' : ''}${formatMoney(n, currency, opts)}`
-export const signedPct = (n, decimals = 2) => `${Number(n) > 0 ? '+' : ''}${Number(n).toFixed(decimals)}%`
+export const signedPct = (n, decimals = 2) =>
+  n === null || n === undefined || n === '' || !Number.isFinite(Number(n)) ? '\u2014' : `${Number(n) > 0 ? '+' : ''}${Number(n).toFixed(decimals)}%`
 export const tone = (n) => (Number(n) > 0 ? 'up' : Number(n) < 0 ? 'dn' : '')
 
 export const formatPercent = (value, decimals = 2) =>
@@ -278,6 +283,7 @@ export const txLabel = (t) => {
   if (type === 'offering_application') return 'Held for offer'
   if (type === 'offering_release') return 'Released from offer'
   if (type === 'ptf_buy') return 'Bought a portfolio'
+  if (type === 'ptf_sell') return 'Sold a portfolio'
   if (type === 'conversion') return 'Converted money'
   return t.description || type.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase())
 }

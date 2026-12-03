@@ -20,11 +20,13 @@ router.use((_req, _res, next) => {
   next()
 })
 
-// Approve the signed-in account, as a real identity check would.
+// Approve the signed-in account, as a real identity check would. The screens
+// offer this only on sample data, and it is refused against real Bluum.
 router.post(
   '/approve-me',
   requireInvestor,
   route(async (req, res) => {
+    if (config.bluum.mode !== 'mock') throw forbidden('Only a sample account can be approved here.')
     const investor = await kyc.simulateKyc(req.user.investor_id, { outcome: 'approved' })
     await users.update(req.user.id, { investor_status: investor.status })
     logAction(req, 'dev.approved_investor', req.user.investor_id)

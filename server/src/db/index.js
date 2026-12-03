@@ -48,6 +48,7 @@ const mem = {
   orderTags: new Map(),
   idempotency: new Map(),
   notices: new Map(),
+  userData: new Map(),
   audit: [],
 }
 
@@ -380,6 +381,30 @@ export const notices = {
   async markAllRead(userId) {
     if (pool) return void (await q('UPDATE notices SET read = true WHERE user_id = $1', [userId]))
     for (const n of mem.notices.values()) if (n.user_id === userId) n.read = true
+  },
+}
+
+// ---------------------------------------------------------------------------
+// Small things kept per customer: account opening progress, preferences,
+// support tickets. One row for each customer and name.
+// ---------------------------------------------------------------------------
+export const userData = {
+  async get(userId, key) {
+    if (pool) return (await q('SELECT data FROM user_data WHERE user_id = $1 AND key = $2', [userId, key]))[0]?.data ?? null
+    return mem.userData.has(`${userId}:${key}`) ? structuredClone(mem.userData.get(`${userId}:${key}`)) : null
+  },
+  async set(userId, key, data) {
+    if (pool) {
+      if (data === null) return void (await q('DELETE FROM user_data WHERE user_id = $1 AND key = $2', [userId, key]))
+      await q(
+        `INSERT INTO user_data (user_id, key, data, updated_at) VALUES ($1, $2, $3, now())
+         ON CONFLICT (user_id, key) DO UPDATE SET data = EXCLUDED.data, updated_at = now()`,
+        [userId, key, JSON.stringify(data)],
+      )
+      return
+    }
+    if (data === null) mem.userData.delete(`${userId}:${key}`)
+    else mem.userData.set(`${userId}:${key}`, structuredClone(data))
   },
 }
 

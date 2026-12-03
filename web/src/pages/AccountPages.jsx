@@ -6,7 +6,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, formatDate, formatDateTime, formatMoney, formatPercent } from '../api.js'
 import { useLoad, useSession } from '../session.jsx'
-import { Card, ErrorNote, Field, KV, LinkTabs, Loading, Notice, PageHead, Pill, SampleChip, SampleNote, Row, Toggle, StatusPill, Segmented } from '../components/ui.jsx'
+import { Card, ErrorNote, Field, KV, LinkTabs, Loading, Notice, PageHead, Pill, SampleChip, SampleNote, Row, Toggle, StatusPill, Segmented, NumberInput } from '../components/ui.jsx'
 
 const TABS = [
   { to: '/account', label: 'Summary' },
@@ -48,7 +48,7 @@ export function AccountSummary() {
             <KV k="Account type" v={p?.account_type || 'Individual'} />
             <KV k="Markets" v={(health?.markets || []).join(' · ') || '—'} />
             <KV k="Status" v={<StatusPill status={stage} />} />
-            {account?.investor?.id && <KV k="Bluum reference" v={<span className="xs">{account.investor.id}</span>} />}
+            {user?.is_staff && account?.investor?.id && <KV k="Bluum reference" v={<span className="xs">{account.investor.id}</span>} />}
             <button className="linkbtn" onClick={refresh}>Check my status again</button>
           </Card>
           <Card title="Wallets">
@@ -56,7 +56,7 @@ export function AccountSummary() {
               <KV key={w.id} k={WALLET[w.currency] || w.currency} v={formatMoney(w.available_balance, w.currency)} />
             ))}
           </Card>
-          {(isSampleData || health?.bluum_env === 'sandbox') && (
+          {user?.is_staff && (isSampleData || health?.bluum_env === 'sandbox') && (
             <Card title="Platform status (testing)">
               <KV k="Bluum" v={`${health?.bluum_mode} · ${health?.bluum_env}`} />
               <KV k="Database" v={health?.database} />
@@ -109,7 +109,7 @@ export function Statements() {
               {tab === 'notes' ? <Link className="btn btn-outline btn-sm" to={`/contract-note/${i.id}`}>Open</Link> : <button className="btn btn-outline btn-sm" onClick={() => window.print()}>Download</button>}
             </div>
           ))}
-          <SampleNote>Statements are invented. Real ones need a statement source (see the open items).</SampleNote>
+          <SampleNote>These statements are invented. Real statements are not available yet.</SampleNote>
         </Card>
         <div className="stack">
           <Card title="Need a different period?">
@@ -155,11 +155,11 @@ export function Fees() {
             <thead><tr><th>What</th><th>Fee</th><th>When</th></tr></thead>
             <tbody>{(fees.data || []).map((f) => <tr key={f.what}><td>{f.what}</td><td><strong>{f.fee}</strong></td><td className="muted">{f.when}</td></tr>)}</tbody>
           </table>
-          <div className="card-body"><p className="xs muted">Exchange and regulator charges are shown on every order before you confirm it. Bracketed fees are still to be confirmed.</p></div>
+          <div className="card-body"><p className="xs muted">Exchange and regulator charges are shown on every order before you confirm it. Fees marked Not set yet have not been decided.</p></div>
         </Card>
         <Card title="Work out a fee">
           <Segmented value={side} onChange={setSide} label="Side" options={[{ value: 'buy', label: 'Buy' }, { value: 'sell', label: 'Sell' }]} />
-          <Field label="Amount (NGN)"><input type="number" min="0" value={amount} onChange={(e) => setAmount(e.target.value)} /></Field>
+          <Field label="Amount (NGN)"><NumberInput value={amount} onChange={setAmount} /></Field>
           <button className="btn btn-primary btn-block" onClick={show}>Show the fee</button>
           <ErrorNote error={err} />
           {est && (
@@ -167,7 +167,7 @@ export function Fees() {
               <KV k="Amount" v={formatMoney(est.order_value, est.currency)} />
               <KV k="Fee" v={formatMoney(est.fee, est.currency)} />
               <div className="kv total"><span>Total</span><span className="num">{formatMoney(est.estimated_total, est.currency)}</span></div>
-              <p className="xs muted mt-sm">Worked out by Bluum for a Nigerian share (MTNN).</p>
+              <p className="xs muted mt-sm">Worked out for a Nigerian share (MTNN).</p>
             </div>
           )}
         </Card>
@@ -187,34 +187,42 @@ export function Profile() {
   const p = profile.data
   const value = name ?? user.name ?? ''
 
+  const [err, setErr] = useState(null)
+  const locked = Boolean(p?.name_locked)
+
   async function save() {
-    await api.extras.saveProfile({ name: value })
-    await refresh()
-    setSaved(true)
-    setTimeout(() => setSaved(false), 2500)
+    setErr(null)
+    try {
+      await api.extras.saveProfile({ name: value })
+      await refresh()
+      setSaved(true)
+      setTimeout(() => setSaved(false), 2500)
+    } catch (e) { setErr(e) }
   }
 
   return (
     <div className="stack">
       <Head title="Profile" sub="Details we hold about you. Changes to name or ID are checked again.">
-        <button className="btn btn-primary" onClick={save}>Save changes</button>
+        {p && !locked && <button className="btn btn-primary" onClick={save}>Save changes</button>}
         {saved && <span className="small up" style={{ alignSelf: 'center' }}>Saved</span>}
       </Head>
       <div className="split">
         <Card title="Your details">
-          <Field label="Full name"><input type="text" value={value} onChange={(e) => setName(e.target.value)} /></Field>
+          <Field label="Full name"><input type="text" value={value} maxLength={80} disabled={!p || locked} onChange={(e) => setName(e.target.value)} /></Field>
+          {locked && <p className="xs muted">Your name was checked against your ID. <Link to="/help/tickets">Ask support to change it</Link>.</p>}
+          <ErrorNote error={err} />
           <Field label="Email"><input type="email" value={user.email} disabled /></Field>
           <div className="grid g2">
             <Field label="Date of birth"><input type="date" disabled value={p?.date_of_birth || ''} /></Field>
-            <Field label="Phone"><input type="tel" disabled value={user.phone || ''} placeholder="Held at Bluum" /></Field>
+            <Field label="Phone"><input type="tel" disabled value={user.phone || ''} placeholder="From your application" /></Field>
           </div>
-          <p className="xs muted">Date of birth, phone, address and tax number are held at Bluum from your application. Editing them here needs a Bluum endpoint (see the open items).</p>
+          <p className="xs muted">Date of birth, phone, address and tax number come from your application. To change one, <Link to="/help/tickets">ask support</Link>.</p>
         </Card>
         <Card title="Checks">
           {(p?.checks || []).map((c) => (
             <div className="list-row" key={c.name}><div className="grow"><div style={{ fontWeight: 600, color: 'var(--ink)' }}>{c.name}</div><div className="xs muted">{c.detail}</div></div><Pill kind={c.status === 'verified' ? 'good' : 'warn'}>{c.status === 'verified' ? 'Verified' : 'Waiting'}</Pill></div>
           ))}
-          <SampleNote>The checks list is sample. A real one reads the status Bluum reports for each check.</SampleNote>
+          <SampleNote>The checks list is sample.</SampleNote>
         </Card>
       </div>
     </div>
@@ -265,44 +273,39 @@ export function Security() {
 // ---------------------------------------------------------------------------
 // 37. Preferences
 // ---------------------------------------------------------------------------
-const NOTICES = [['orders', 'Order filled or cancelled'], ['money', 'Money added or withdrawn'], ['offers', 'Offers closing soon'], ['statements', 'Monthly statement'], ['news', 'News about companies I own']]
+const NOTICES = [['orders', 'Order placed, filled or cancelled'], ['money', 'Money added or withdrawn']]
 export function Preferences() {
   const prefs = useLoad(() => api.extras.preferences())
   const [saved, setSaved] = useState(false)
+  const [err, setErr] = useState(null)
   const p = prefs.data
-  const save = async (patch) => { await api.extras.savePreferences(patch); prefs.reload(); setSaved(true); setTimeout(() => setSaved(false), 1800) }
+  const save = async (patch) => {
+    setErr(null)
+    try {
+      await api.extras.savePreferences(patch)
+      prefs.reload()
+      setSaved(true)
+      setTimeout(() => setSaved(false), 1800)
+    } catch (e) { setErr(e) }
+  }
 
   return (
     <div className="stack">
-      <Head title={<>Preferences <SampleChip /></>} sub="How the app looks and what it tells you.">
+      <Head title="Preferences" sub="What we email you, and how screens start.">
         {saved && <span className="small up">Saved</span>}
       </Head>
+      <ErrorNote error={err} />
       {!p ? <Loading rows={4} /> : (
         <div className="split">
-          <div className="stack">
-            <Card title="Notices by email">
-              {NOTICES.map(([k, label]) => (
-                <div className="list-row" key={k}><div className="grow"><div style={{ fontWeight: 600, color: 'var(--ink)' }}>{label}</div><div className="xs muted">Email and in-app</div></div><Toggle on={p.notify[k]} label={label} onChange={(v) => save({ notify: { [k]: v } })} /></div>
-              ))}
-            </Card>
-            <Card title="Trading">
-              <Field label="Default order type"><select value={p.default_order_type} onChange={(e) => save({ default_order_type: e.target.value })}><option value="market">Market order</option><option value="limit">Limit order</option></select></Field>
-              <div className="list-row"><div className="grow"><div style={{ fontWeight: 600, color: 'var(--ink)' }}>Ask me before I confirm</div><div className="xs muted">Review screens always show the total before you confirm.</div></div><Toggle on disabled label="Ask before confirm" onChange={() => {}} /></div>
-            </Card>
-          </div>
-          <div className="stack">
-            <Card title="Display">
-              <Field label="Language"><select value={p.language} onChange={(e) => save({ language: e.target.value })}><option>English</option></select></Field>
-              <Field label="Home currency"><select value={p.home_currency} onChange={(e) => save({ home_currency: e.target.value })}><option value="NGN">Naira</option><option value="USD">Dollar</option><option value="KES">Shilling</option></select></Field>
-              <Field label="Theme"><select value={p.theme} onChange={(e) => save({ theme: e.target.value })}><option>Light</option></select></Field>
-              <Field label="Colour for gains"><select value={p.gain_colour} onChange={(e) => save({ gain_colour: e.target.value })}><option>Green up, red down</option></select></Field>
-            </Card>
-            <Card title="Risk profile">
-              <KV k="Your answer" v={p.risk_profile} />
-              <p className="xs muted">Last updated {formatDate(p.risk_updated)}</p>
-              <Link className="btn btn-outline btn-sm mt-sm" to="/open-account">Review</Link>
-            </Card>
-          </div>
+          <Card title="Notices by email">
+            {NOTICES.map(([k, label]) => (
+              <div className="list-row" key={k}><div className="grow"><div style={{ fontWeight: 600, color: 'var(--ink)' }}>{label}</div><div className="xs muted">You always see these in the app. This switches the email.</div></div><Toggle on={p.notify[k]} label={label} onChange={(v) => save({ notify: { [k]: v } })} /></div>
+            ))}
+          </Card>
+          <Card title="Starting choices">
+            <Field label="Default order type"><select value={p.default_order_type} onChange={(e) => save({ default_order_type: e.target.value })}><option value="market">Market order</option><option value="limit">Limit order</option></select></Field>
+            <Field label="Home currency"><select value={p.home_currency} onChange={(e) => save({ home_currency: e.target.value })}><option value="NGN">Naira</option><option value="USD">Dollar</option><option value="KES">Shilling</option></select></Field>
+          </Card>
         </div>
       )}
     </div>
@@ -313,24 +316,17 @@ export function Preferences() {
 // 38. Privacy, data and closing your account
 // ---------------------------------------------------------------------------
 export function Privacy() {
-  const prefs = useLoad(() => api.extras.preferences())
   const [note, setNote] = useState(null)
   const [closing, setClosing] = useState(null)
-  const p = prefs.data
 
   return (
     <div className="stack">
       <Head title={<>Privacy and your data <SampleChip /></>} sub="See what we keep, download it, or close your account." />
       <div className="split">
         <div className="stack">
-          <Card title="What we may use your data for">
-            <div className="list-row"><div className="grow"><div style={{ fontWeight: 600, color: 'var(--ink)' }}>Service notices and codes</div><div className="xs muted">Always on</div></div><Toggle on disabled label="Service notices" onChange={() => {}} /></div>
-            <div className="list-row"><div className="grow"><div style={{ fontWeight: 600, color: 'var(--ink)' }}>Tips and product news</div><div className="xs muted">Email</div></div><Toggle on={p?.privacy.tips} label="Tips" disabled={!p} onChange={async (v) => { await api.extras.savePreferences({ privacy: { tips: v } }); prefs.reload() }} /></div>
-            <div className="list-row"><div className="grow"><div style={{ fontWeight: 600, color: 'var(--ink)' }}>Share anonymous usage to improve the app</div></div><Toggle on={p?.privacy.usage} label="Usage" disabled={!p} onChange={async (v) => { await api.extras.savePreferences({ privacy: { usage: v } }); prefs.reload() }} /></div>
-          </Card>
           <Card title="Your data">
             <div className="list-row"><div className="grow"><div style={{ fontWeight: 600, color: 'var(--ink)' }}>Download my data</div><div className="xs muted">A copy of what we hold, by email within 30 days</div></div><button className="btn btn-outline btn-sm" onClick={async () => { await api.extras.exportData(); setNote('We will email you a copy within 30 days.') }}>Request</button></div>
-            <div className="list-row"><div className="grow"><div style={{ fontWeight: 600, color: 'var(--ink)' }}>Privacy policy</div><div className="xs muted">Updated 20 Nov 2026</div></div><Link className="btn btn-outline btn-sm" to="/legal">Read</Link></div>
+            <div className="list-row"><div className="grow"><div style={{ fontWeight: 600, color: 'var(--ink)' }}>Privacy policy</div><div className="xs muted">With the other documents</div></div><Link className="btn btn-outline btn-sm" to="/legal">Open Legal</Link></div>
             {note && <p className="small up mt-sm">{note}</p>}
           </Card>
         </div>

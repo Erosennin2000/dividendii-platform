@@ -18,7 +18,10 @@ export const orderSize = (o) =>
       : `${formatQuantity(o.quantity)} sh`
 
 // What the order filled at, or the price asked for while it waits.
-const orderPrice = (o) => (o.average_price || o.limit_price ? formatPrice(o.average_price || o.limit_price) : 'Market')
+// Bonds are priced as a percentage of face value; everything else in money.
+const BONDS = ['bond', 'bill', 'note']
+const priceWords = (o, price) => (BONDS.includes(o.asset_class) ? `${formatPrice(price)}%` : formatMoney(price, o.currency))
+const orderPrice = (o) => (o.average_price || o.limit_price ? priceWords(o, o.average_price || o.limit_price) : 'Market')
 
 export default function Orders() {
   const { isSampleData } = useSession()
@@ -71,7 +74,7 @@ export default function Orders() {
                     <tr key={o.id} className="clickable" onClick={() => setPicked(o.id)} style={o.id === sel?.id ? { background: 'var(--dividendii-info-bg)' } : undefined}>
                       <td><strong>{o.symbol}</strong><div className="xs muted">{o.id.slice(0, 12)}</div></td>
                       <td>{o.side === 'buy' ? 'Buy' : 'Sell'}</td>
-                      <td>{o.type === 'limit' ? `Limit${o.limit_price ? ` ${o.limit_price}` : ''}` : 'Market'}</td>
+                      <td>{o.type === 'limit' ? `Limit${o.limit_price ? ` ${priceWords(o, o.limit_price)}` : ''}` : 'Market'}</td>
                       <td className="num">{orderSize(o)}</td>
                       <td className="num">{orderPrice(o)}</td>
                       <td><StatusPill status={o.status} /></td>

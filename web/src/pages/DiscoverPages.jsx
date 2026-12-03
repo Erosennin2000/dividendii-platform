@@ -7,7 +7,7 @@ import { api, formatDate, formatDateTime, formatMoney, formatPrice, signedPct, t
 import { useLoad } from '../session.jsx'
 import { useUi } from '../components/shell.jsx'
 import { Bars, Donut, LineChart, Spark } from '../components/charts.jsx'
-import { Card, Empty, ErrorNote, Field, KV, Loading, PageHead, Pill, Ranges, Row, SampleChip, SampleNote, Tabs, useDebounced } from '../components/ui.jsx'
+import { Card, Empty, ErrorNote, Field, KV, Loading, PageHead, Pill, Ranges, Row, SampleChip, SampleNote, Tabs, useDebounced, NumberInput } from '../components/ui.jsx'
 
 const linkFor = (a) => (['bond', 'bill', 'note'].includes(a.class) ? `/bonds/${a.symbol}` : `/markets/${a.symbol}`)
 
@@ -104,7 +104,7 @@ export function Watchlist() {
               <Field label="Symbol"><input type="text" value={alert.symbol} onChange={(e) => setAlert({ ...alert, symbol: e.target.value.toUpperCase() })} /></Field>
               <Field label="When price is"><select value={alert.direction} onChange={(e) => setAlert({ ...alert, direction: e.target.value })}><option value="above">At or above</option><option value="below">At or below</option></select></Field>
             </div>
-            <Field label="Price"><input type="number" min="0" value={alert.price} onChange={(e) => setAlert({ ...alert, price: e.target.value })} /></Field>
+            <Field label="Price"><NumberInput value={alert.price} onChange={(v) => setAlert((x) => ({ ...x, price: v }))} decimals={4} /></Field>
             <button className="btn btn-outline btn-block" disabled={!alert.symbol || !alert.price} onClick={makeAlert}>Add alert</button>
             <SampleNote>Alerts are saved but nothing sends them yet.</SampleNote>
           </Card>
@@ -172,7 +172,7 @@ export function Fund() {
           <Card title="What it holds"><Donut parts={f.holds.map(([label, value]) => ({ label, value }))} caption="Mix" /></Card>
           <Card title="Key facts">{f.facts.map(([k, v]) => <KV key={k} k={k} v={v} />)}</Card>
           <Card title="Documents">{f.documents.map(([t, p]) => <Row key={t} icon="doc" title={t} sub={`PDF · ${p} pages`} />)}</Card>
-          <SampleNote>Mutual funds are not on Bluum's list yet. Prices and holdings here are invented.</SampleNote>
+          <SampleNote>Mutual funds are not available yet. Prices and holdings here are invented.</SampleNote>
         </div>
       </div>
     </div>

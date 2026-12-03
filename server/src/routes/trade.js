@@ -12,6 +12,7 @@ import { randomUUID } from 'node:crypto'
 import { orders, positions, assets, investors, wallets } from '../bluum/api.js'
 import { isMarketOpen } from '../market-hours.js'
 import { bluumMode } from '../bluum/client.js'
+import { tellSample, orderNotice } from '../notify.js'
 import { orderTags } from '../db/index.js'
 import { route, badRequest, forbidden } from '../errors.js'
 import { requireInvestor, idempotent, ok, logAction } from '../middleware.js'
@@ -153,6 +154,7 @@ router.post(
     const order = await orders.place(req.user.investor_id, out)
     await orderTags.tag({ clientOrderId, userId: req.user.id, purpose: req.body?.purpose || 'self' })
     logAction(req, 'order.placed', `${order.id} ${out.side} ${asset.symbol}`)
+    await tellSample(req.user.id, orderNotice(order))
     ok(res, order)
   }),
 )
@@ -181,6 +183,7 @@ router.post(
   route(async (req, res) => {
     const result = await orders.cancel(req.user.investor_id, req.params.id)
     logAction(req, 'order.cancelled', req.params.id)
+    await tellSample(req.user.id, orderNotice(result, 'cancelled'))
     ok(res, result)
   }),
 )
@@ -191,7 +194,9 @@ router.post(
   requireInvestor,
   route(async (req, res) => {
     if (process.env.BLUUM_ENV === 'production') throw badRequest('Simulating a fill is only possible in the sandbox.')
-    ok(res, await orders.simulate(req.user.investor_id, req.params.id, req.body || {}), { mode: bluumMode() })
+    const done = await orders.simulate(req.user.investor_id, req.params.id, req.body || {})
+    if (done?.status === 'filled') await tellSample(req.user.id, orderNotice(done))
+    ok(res, done, { mode: bluumMode() })
   }),
 )
 

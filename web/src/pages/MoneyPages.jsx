@@ -6,7 +6,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api, formatDateTime, formatMoney, newKey, signed, txLabel, txTime } from '../api.js'
 import { useLoad, useSession } from '../session.jsx'
 import { AddMoney, BankAccounts, Withdraw } from './Money.jsx'
-import { Card, Empty, ErrorNote, Field, KV, Loading, Notice, PageHead, Pill, SampleNote, Segmented, StatusPill, Tabs } from '../components/ui.jsx'
+import { Card, Empty, ErrorNote, Field, KV, Loading, Notice, PageHead, Pill, SampleNote, Segmented, StatusPill, Tabs, NumberInput } from '../components/ui.jsx'
 
 const NAMES = { NGN: 'Naira wallet', USD: 'US dollar wallet', KES: 'Kenyan shilling wallet' }
 const ORDER = ['NGN', 'USD', 'KES']
@@ -127,6 +127,12 @@ export function MoneyMove() {
   )
 }
 
+// The rate the quote used, read the way round that gives a number above 1.
+function rateWords({ from, to, rate }) {
+  const r = Number(rate)
+  return r >= 1 ? `1 ${from} = ${formatMoney(r, to, { decimals: 4 })}` : `1 ${to} = ${formatMoney(1 / r, from, { decimals: 4 })}`
+}
+
 // Bluum documents no way to move money between wallets. In sample mode the
 // sample service does it so the flow can be tested; in live mode it is off.
 function Convert({ wallets, onDone, isSampleData }) {
@@ -176,13 +182,14 @@ function Convert({ wallets, onDone, isSampleData }) {
       {done && <div style={{ marginBottom: 14 }}><Notice kind="good" title="Converted">{formatMoney(done.amount, done.from)} became {formatMoney(done.receive_amount, done.to)}.</Notice></div>}
       <Field label="From"><select value={from} onChange={(e) => pickFrom(e.target.value)}>{ORDER.map((c) => <option key={c} value={c}>{c}</option>)}</select></Field>
       <Field label="To"><select value={to} onChange={(e) => { setTo(e.target.value); reset() }}>{ORDER.filter((c) => c !== from).map((c) => <option key={c} value={c}>{c}</option>)}</select></Field>
-      <Field label={`Amount (${from})`} hint={w ? `Available ${formatMoney(w.available_balance, from)}` : undefined}><input type="number" min="0" step="0.01" value={amount} onChange={(e) => { setAmount(e.target.value); reset() }} /></Field>
+      <Field label={`Amount (${from})`} hint={w ? `Available ${formatMoney(w.available_balance, from)}` : undefined}><NumberInput value={amount} onChange={(v) => { setAmount(v); reset() }} /></Field>
       {short > 0.004 && <div style={{ marginBottom: 12 }}><Notice kind="warn">Not enough in this wallet. You are {formatMoney(short, from)} short.</Notice></div>}
       <ErrorNote error={error} />
       {quote ? (
         <>
           <KV k="You send" v={formatMoney(quote.amount, quote.from)} />
           <KV k="Fee" v={formatMoney(quote.fee_amount, quote.from)} />
+          {Number(quote.rate) > 0 && <KV k="Rate" v={rateWords(quote)} />}
           <KV k="You get" v={formatMoney(quote.receive_amount, quote.to)} />
           <div className="stack-sm mt">
             <button className="btn btn-primary btn-block" disabled={busy || short > 0.004} onClick={confirm}>{busy ? 'Converting…' : 'Confirm and convert'}</button>
@@ -192,7 +199,7 @@ function Convert({ wallets, onDone, isSampleData }) {
       ) : (
         <button className="btn btn-primary btn-block" disabled={busy || !(Number(amount) > 0) || short > 0.004} onClick={getQuote}>Get quote</button>
       )}
-      <SampleNote>Sample rate and fee. Converting for real needs a service from Bluum or a partner.</SampleNote>
+      <SampleNote>Sample rate and fee. Converting real money is not available yet.</SampleNote>
     </Card>
   )
 }

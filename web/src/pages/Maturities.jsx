@@ -61,7 +61,7 @@ export default function Maturities() {
                 <button className="btn btn-primary" onClick={save}>Save plan</button>
                 {saved && <span className="small up" style={{ alignSelf: 'center' }}>Saved</span>}
               </div>
-              <SampleNote>Your choice is saved here. Acting on it when the bond matures needs a decision with Bluum; see the list of open items.</SampleNote>
+              <SampleNote>Your choice is noted, but nothing acts on it yet when the bond matures.</SampleNote>
             </Card>
           )}
         </div>

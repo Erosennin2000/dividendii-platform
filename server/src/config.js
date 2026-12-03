@@ -105,11 +105,20 @@ export const config = {
 
   markets: list(env.MARKETS, ['NG', 'US', 'KE']),
 
+  // Where support requests are emailed. Empty means they are only saved.
+  supportEmail: env.SUPPORT_EMAIL || '',
+  // The sample service still shows Bluum's real public documents when it can.
+  publicDocs: bool(env.BLUUM_PUBLIC_DOCS, true),
+
   warnings,
 }
 
 // What each market trades. Hours come from the Bluum docs; Nairobi's are not
 // documented, so they are marked unknown rather than guessed.
+// The largest single deposit, withdrawal or gift, by wallet currency.
+// Placeholder figures until Dividendii and Bluum set real limits.
+export const MAX_AMOUNT = { NGN: 100_000_000, USD: 100_000, KES: 10_000_000 }
+
 export const MARKETS = {
   NG: {
     code: 'NG',

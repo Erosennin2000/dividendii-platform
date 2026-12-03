@@ -9,7 +9,7 @@ import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { api, formatMoney, formatQuantity, formatDate, newKey } from '../api.js'
 import { useLoad, useSession } from '../session.jsx'
-import { Card, Loading, Notice, ErrorNote, Field, StatusPill, useDebounced } from '../components/ui.jsx'
+import { Card, Loading, Notice, ErrorNote, Field, StatusPill, useDebounced, NumberInput } from '../components/ui.jsx'
 
 const TYPE_LABELS = {
   ipo: 'Initial public offer',
@@ -199,14 +199,7 @@ function ApplyForm({ offer, canTrade, onDone }) {
           label="How many units"
           hint={`At least ${formatQuantity(offer.min_subscription_units)}, in multiples of ${formatQuantity(offer.batch_size)}.${offer.max_units_per_investor ? ` Up to ${formatQuantity(offer.max_units_per_investor)}.` : ''}`}
         >
-          <input
-            type="number"
-            min={offer.min_subscription_units}
-            step={offer.batch_size}
-            value={units}
-            onChange={(e) => setUnits(e.target.value)}
-            required
-          />
+          <NumberInput value={units} onChange={setUnits} decimals={0} required />
         </Field>
 
         {quote && (

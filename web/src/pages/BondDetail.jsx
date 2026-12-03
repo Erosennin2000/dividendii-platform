@@ -20,6 +20,9 @@ import {
   StatusPill,
   FeeRows,
   useDebounced,
+  NumberInput,
+  FieldError,
+  KV,
 } from '../components/ui.jsx'
 
 export default function BondDetail() {
@@ -144,7 +147,7 @@ function Schedule({ asset, bond }) {
     <Card title={`What you get on ${formatMoney(face || 0, asset.currency, { decimals: 0 })} face value`} flush>
       <div className="card-body" style={{ paddingBottom: 0 }}>
         <Field label={`Face value (${asset.currency})`}>
-          <input type="number" min="0" value={face} onChange={(e) => setFace(e.target.value)} style={{ maxWidth: 220 }} />
+          <NumberInput value={face} onChange={setFace} style={{ maxWidth: 220 }} />
         </Field>
       </div>
       <table>
@@ -220,6 +223,7 @@ function BondTicket({ asset, quote, holding, canTrade, onDone }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
   const [placed, setPlaced] = useState(null)
+  const [reviewing, setReviewing] = useState(false)
 
   const debouncedFace = useDebounced(face)
   const debouncedPrice = useDebounced(price)
@@ -241,8 +245,26 @@ function BondTicket({ asset, quote, holding, canTrade, onDone }) {
     }
   }, [debouncedFace, debouncedPrice, side, asset.symbol])
 
-  async function submit(e) {
+  // The figures on screen must belong to what is typed now.
+  const upToDate = debouncedFace === face && debouncedPrice === price
+  const faceProblem =
+    face !== '' && (!(Number(face) > 0) || Number(face) % increment !== 0)
+      ? `Enter a multiple of ${formatQuantity(increment)}.`
+      : null
+  const priceProblem = price !== '' && !(Number(price) > 0 && Number(price) <= 200) ? 'Enter a price between 0 and 200.' : null
+  const sellProblem =
+    side === 'sell' && Number(face) > Number(holding?.quantity || 0)
+      ? holding ? `You hold ${formatQuantity(holding.quantity)} face value.` : 'You have none of this bond to sell.'
+      : null
+  const ready = Boolean(canTrade && estimate && upToDate && face && price && !faceProblem && !priceProblem && !sellProblem)
+
+  function review(e) {
     e.preventDefault()
+    setError(null)
+    if (ready) setReviewing(true)
+  }
+
+  async function submit() {
     setBusy(true)
     setError(null)
     try {
@@ -251,6 +273,7 @@ function BondTicket({ asset, quote, holding, canTrade, onDone }) {
         newKey(),
       )
       setPlaced(res.data)
+      setReviewing(false)
       onDone()
     } catch (err) {
       setError(err)
@@ -285,6 +308,33 @@ function BondTicket({ asset, quote, holding, canTrade, onDone }) {
     )
   }
 
+  if (reviewing && estimate) {
+    return (
+      <Card title="Review your bond order">
+        <KV k={`You are ${side === 'buy' ? 'buying' : 'selling'}`} v={asset.name} />
+        <KV k="Face value" v={formatMoney(face, asset.currency)} />
+        <KV k="Your price" v={`${price}% of face value`} />
+        {workings && <KV k="Principal" v={formatMoney(workings.principal, asset.currency)} />}
+        {workings && <KV k="Interest built up" v={formatMoney(workings.accrued_interest, asset.currency)} />}
+        {(estimate.fee_breakdown || []).map((f, i) => <KV key={i} k={f.name || f.type || 'Charge'} v={formatMoney(f.amount, asset.currency)} />)}
+        <div className="kv total">
+          <span>{side === 'buy' ? 'Total from your wallet' : 'You receive about'}</span>
+          <span className="num">{formatMoney(estimate.estimated_total, asset.currency)}</span>
+        </div>
+        <p className="xs muted" style={{ margin: '10px 0 14px' }}>
+          If the market price is better than yours, the order runs at the better price.
+        </p>
+        <ErrorNote error={error} />
+        <div className="stack-sm">
+          <button className={`btn btn-block ${side === 'sell' ? 'btn-sell' : 'btn-primary'}`} disabled={busy} onClick={submit}>
+            {busy ? 'Placing…' : `Confirm and ${side}`}
+          </button>
+          <button className="btn btn-outline btn-block" disabled={busy} onClick={() => setReviewing(false)}>Back</button>
+        </div>
+      </Card>
+    )
+  }
+
   return (
     <Card title={`${side === 'buy' ? 'Buy' : 'Sell'} this bond`}>
       {!canTrade && (
@@ -295,7 +345,7 @@ function BondTicket({ asset, quote, holding, canTrade, onDone }) {
         </div>
       )}
 
-      <form onSubmit={submit}>
+      <form onSubmit={review}>
         <div style={{ marginBottom: 14 }}>
           <Segmented
             options={[
@@ -316,11 +366,13 @@ function BondTicket({ asset, quote, holding, canTrade, onDone }) {
               : `In multiples of ${formatQuantity(increment)}.`
           }
         >
-          <input type="number" min={increment} step={increment} value={face} onChange={(e) => setFace(e.target.value)} required />
+          <NumberInput value={face} onChange={setFace} required />
+          <FieldError>{faceProblem || sellProblem}</FieldError>
         </Field>
 
         <Field label="Your price (% of face value)" hint="Not an amount of money. 99.875 means 99.875% of face value.">
-          <input type="number" min="0" max="200" step="0.001" value={price} onChange={(e) => setPrice(e.target.value)} required />
+          <NumberInput value={price} onChange={setPrice} decimals={4} required />
+          <FieldError>{priceProblem}</FieldError>
         </Field>
 
         {workings && (
@@ -345,8 +397,8 @@ function BondTicket({ asset, quote, holding, canTrade, onDone }) {
 
         <ErrorNote error={error} />
 
-        <button className="btn btn-primary btn-block" disabled={busy || !canTrade || !estimate}>
-          {busy ? 'Placing…' : `${side === 'buy' ? 'Buy' : 'Sell'} at ${price}%`}
+        <button className={`btn btn-block ${side === 'sell' ? 'btn-sell' : 'btn-primary'}`} disabled={!ready}>
+          Review {side} order
         </button>
 
         <p className="xs muted" style={{ marginTop: 10 }}>

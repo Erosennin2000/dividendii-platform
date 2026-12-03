@@ -613,15 +613,52 @@ function placeOrder(investorId, body) {
   return order
 }
 
+// A limit price is the worst price accepted, not the price paid: when the
+// market is better than the limit, the order fills at the market price.
+function repriceAtFill(order, asset) {
+  if (order.type !== 'limit') return Number(asset.price)
+  const limit = Number(order.limit_price)
+  const market = Number(asset.price)
+  const price = order.side === 'buy' ? Math.min(limit, market) : Math.max(limit, market)
+  if (price === limit) return price
+  const qty = Number(order.quantity)
+  const value = isBond(asset) ? (qty * (price + Number(asset.bond.accrued_interest))) / 100 : qty * price
+  const fees = feesFor(value, asset.currency)
+  const fee = totalFees(fees)
+  order.order_value = money(value)
+  order.fee_breakdown = fees
+  order.fee = money(fee)
+  order.estimated_total = money(order.side === 'buy' ? value + fee : value - fee)
+  return price
+}
+
+// What a holding is worth. A bond price is a percentage of face value, and
+// the interest built up counts, as it does in the price paid.
+function revalue(p) {
+  const asset = state.assets.get(p.symbol)
+  p.current_price = asset?.price || p.current_price
+  const value = asset && isBond(asset)
+    ? (Number(p.quantity) * (Number(p.current_price) + Number(asset.bond.accrued_interest))) / 100
+    : Number(p.quantity) * Number(p.current_price)
+  p.market_value = money(value)
+  p.unrealized_pl = money(value - Number(p.total_cost_basis))
+  return p
+}
+
 function fillOrder(investorId, order, asset) {
   order.status = 'filled'
   order.queued = false
+  const price = repriceAtFill(order, asset)
   if (order.side === 'buy' && order.held?.reserved) {
-    spendReserved(investorId, order.held.currency, order.held.amount)
+    // Spend what the order cost and give back the rest of what was held.
+    const { currency, amount } = order.held
+    const cost = Math.min(Number(money(convert(order.estimated_total, asset.currency, currency))), Number(amount))
+    spendReserved(investorId, currency, cost)
+    if (Number(amount) - cost > 0.004) release(investorId, currency, money(Number(amount) - cost))
     order.held = null
   }
   order.filled_quantity = order.quantity
-  order.average_price = order.limit_price || asset.price
+  order.average_price = money(price)
   order.filled_at = nowIso()
   order.updated_at = nowIso()
 
@@ -666,10 +703,12 @@ function fillOrder(investorId, order, asset) {
     })
   } else {
     if (pos) {
-      const newQty = Number(pos.quantity) - qty
-      pos.quantity = String(Math.max(newQty, 0))
+      const oldQty = Number(pos.quantity)
+      const newQty = Math.max(oldQty - qty, 0)
+      pos.quantity = String(newQty)
       pos.settled_quantity = String(Math.max(Number(pos.settled_quantity) - qty, 0))
-      pos.total_cost_basis = money(Number(pos.average_cost_basis) * Math.max(newQty, 0))
+      // In proportion, so a rounded average cost cannot change what is left.
+      pos.total_cost_basis = money(oldQty ? (Number(pos.total_cost_basis) * newQty) / oldQty : 0)
     }
     const proceeds = Number(order.order_value) - Number(order.fee)
     credit(investorId, asset.currency, proceeds)
@@ -682,11 +721,7 @@ function fillOrder(investorId, order, asset) {
     })
   }
 
-  for (const p of positions) {
-    p.current_price = state.assets.get(p.symbol)?.price || p.current_price
-    p.market_value = money(Number(p.quantity) * Number(p.current_price))
-    p.unrealized_pl = money(Number(p.market_value) - Number(p.total_cost_basis))
-  }
+  positions.forEach(revalue)
   state.positions.set(
     investorId,
     positions.filter((p) => Number(p.quantity) > 0),
@@ -1225,7 +1260,7 @@ on('POST', /^\/investors\/(inv_[^/]+)\/withdrawals$/, (m, { body, idempotencyKey
       status: 'pending',
     }
     state.withdrawals.set(investorId, [wd, ...(state.withdrawals.get(investorId) || [])])
-    addTransaction(investorId, { type: 'withdrawal', amount: `-${wd.total_amount}`, currency, description: 'Withdrawal requested' })
+    addTransaction(investorId, { type: 'withdrawal', amount: `-${wd.total_amount}`, currency, description: 'Withdrawal requested', status: 'pending', withdrawal_id: wd.id })
     return wd
   })
 })
@@ -1240,6 +1275,8 @@ on('POST', /^\/investors\/(inv_[^/]+)\/withdrawals\/(wd_[^/]+)\/cancel$/, (m) =>
   if (!w) throw mockError(404, 'BLUM-404-001', 'No such withdrawal.')
   if (w.status !== 'pending') throw mockError(409, 'BLUM-409-002', 'That withdrawal is already being paid out or has finished.')
   w.status = 'cancelled'
+  const requested = (state.transactions.get(m[1]) || []).find((t) => t.withdrawal_id === w.id)
+  if (requested) requested.status = 'cancelled'
   credit(m[1], w.currency, w.total_amount)
   addTransaction(m[1], { type: 'withdrawal_cancelled', amount: w.total_amount, currency: w.currency, description: 'Withdrawal cancelled' })
   return w
@@ -1415,7 +1452,7 @@ on('POST', /^\/investors\/(inv_[^/]+)\/orders\/(ord_[^/]+)\/simulate$/, (m) => {
   return o
 })
 
-on('GET', /^\/investors\/(inv_[^/]+)\/positions$/, (m) => list(state.positions.get(m[1]) || []))
+on('GET', /^\/investors\/(inv_[^/]+)\/positions$/, (m) => list((state.positions.get(m[1]) || []).map(revalue)))
 on('GET', /^\/investors\/(inv_[^/]+)\/positions\/(pos_[^/]+)$/, (m) => {
   const p = (state.positions.get(m[1]) || []).find((x) => x.id === m[2])
   if (!p) throw mockError(404, 'BLUM-404-007', 'No such position.')
@@ -1436,7 +1473,7 @@ on('GET', /^\/investors\/(inv_[^/]+)\/transactions$/, (m, { query }) => {
 })
 
 on('GET', /^\/investors\/(inv_[^/]+)\/portfolio-chart$/, (m, { query }) => {
-  const positions = state.positions.get(m[1]) || []
+  const positions = (state.positions.get(m[1]) || []).map(revalue)
   const value = positions.reduce((s, p) => s + Number(p.market_value), 0)
   const points = Number(query?.points || 30)
   return list(
@@ -1573,16 +1610,20 @@ on('GET', /^\/ptfs\/(ptf_[^/]+)\/price$/, (m) => {
 on('POST', /^\/investors\/(inv_[^/]+)\/ptf-orders\/estimate$/, (_m, { body }) => {
   const p = state.portfolios.find((x) => x.id === body?.ptf_id)
   if (!p) throw mockError(404, 'BLUM-404-010', 'No such portfolio.')
-  const amount = Number(body?.amount || 0)
+  const selling = body?.side === 'sell'
+  const amount = selling ? Number(body?.units || 0) * Number(p.unit_price) : Number(body?.amount || 0)
   const fees = feesFor(amount, p.currency)
   return {
     object: 'ptf_order_estimate',
     ptf_id: p.id,
-    units: (amount / Number(p.unit_price)).toFixed(6),
+    side: selling ? 'sell' : 'buy',
+    units: selling ? Number(body?.units || 0).toFixed(6) : (amount / Number(p.unit_price)).toFixed(6),
     unit_price: p.unit_price,
     order_value: money(amount),
     fees,
-    estimated_total: money(amount + totalFees(fees)),
+    fee_breakdown: fees,
+    fee: money(totalFees(fees)),
+    estimated_total: money(selling ? amount - totalFees(fees) : amount + totalFees(fees)),
     currency: p.currency,
   }
 })
@@ -1590,6 +1631,8 @@ on('POST', /^\/investors\/(inv_[^/]+)\/ptf-orders$/, (m, { body }) => {
   const investorId = m[1]
   const p = state.portfolios.find((x) => x.id === body?.ptf_id)
   if (!p) throw mockError(404, 'BLUM-404-010', 'No such portfolio.')
+  requireActive(investorId)
+  if (body?.side === 'sell') return sellPortfolio(investorId, p, Number(body?.units || 0))
   const amount = Number(body?.amount || 0)
   const minimum = minimumOf(p)
   if (amount < minimum) {
@@ -1639,6 +1682,43 @@ on('POST', /^\/investors\/(inv_[^/]+)\/ptf-orders$/, (m, { body }) => {
     created_at: nowIso(),
   }
 })
+function sellPortfolio(investorId, p, units) {
+  const holdings = state.holdings.get(investorId) || []
+  const holding = holdings.find((h) => h.ptf_id === p.id)
+  const held = Number(holding?.units || 0)
+  if (!(units > 0)) throw mockError(400, 'sample_notice', 'Enter how many units to sell.')
+  if (units > held + 0.0000005) throw mockError(400, 'sample_notice', `You hold ${held.toFixed(6)} units.`)
+  const value = units * Number(p.unit_price)
+  const fees = feesFor(value, p.currency)
+  const proceeds = value - totalFees(fees)
+  if (!(proceeds > 0)) throw mockError(400, 'sample_notice', 'That is too small to cover the fee.')
+  const left = Math.max(held - units, 0)
+  holding.total_cost_basis = money((Number(holding.total_cost_basis) * left) / held)
+  holding.units = left.toFixed(6)
+  holding.market_value = money(left * Number(p.unit_price))
+  state.holdings.set(investorId, holdings.filter((h) => Number(h.units) > 0))
+  credit(investorId, p.currency, money(proceeds))
+  addTransaction(investorId, {
+    type: 'ptf_sell',
+    amount: money(proceeds),
+    currency: p.currency,
+    description: `Sold ${units.toFixed(4)} units of ${p.name}`,
+  })
+  return {
+    id: id('ord'),
+    object: 'ptf_order',
+    investor_id: investorId,
+    ptf_id: p.id,
+    side: 'sell',
+    amount: money(proceeds),
+    units: units.toFixed(6),
+    status: 'filled',
+    currency: p.currency,
+    fees,
+    created_at: nowIso(),
+  }
+}
+
 on('GET', /^\/investors\/(inv_[^/]+)\/ptf-holdings$/, (m) => list(state.holdings.get(m[1]) || []))
 
 // --- News ---
