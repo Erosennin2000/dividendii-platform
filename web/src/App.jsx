@@ -14,6 +14,7 @@ import { Shell } from './components/shell.jsx'
 
 import SignIn from './pages/SignIn.jsx'
 import Onboarding from './pages/Onboarding.jsx'
+import { BridgeReturn, SampleBridge } from './pages/BridgeTerms.jsx'
 import Dashboard from './pages/Dashboard.jsx'
 import Markets from './pages/Markets.jsx'
 import Asset from './pages/Asset.jsx'
@@ -96,6 +97,8 @@ export default function App() {
               <Route path="/signin" element={<AfterSignIn />} />
               <Route path="/open-account" element={canTrade ? <Navigate to="/" replace /> : <Onboarding />} />
               <Route path="/open-account/status" element={<Onboarding />} />
+              <Route path="/open-account/bridge-return" element={<BridgeReturn />} />
+              <Route path="/sample-bridge" element={<SampleBridge />} />
               <Route path="/search" element={<Search />} />
               <Route path="/notifications" element={<Notifications />} />
 

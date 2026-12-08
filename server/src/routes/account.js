@@ -377,6 +377,9 @@ router.post(
     const saved = []
     for (const a of items) {
       if (!a.disclosure_id) throw badRequest('Each acceptance needs a disclosure.')
+      if (a.signed_agreement_id !== undefined && !/^[A-Za-z0-9_-]{8,80}$/.test(String(a.signed_agreement_id))) {
+        throw badRequest('That signing reference does not look right. Please open the terms again and accept them.')
+      }
       saved.push(
         await disclosures.accept(req.user.investor_id, {
           disclosure_id: a.disclosure_id,

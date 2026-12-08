@@ -176,7 +176,7 @@ export default function Onboarding() {
     const load = user?.has_investor ? api.account.outstanding(undefined, route) : api.account.disclosures({ route })
     load
       .then((r) => {
-        const shown = r.data.filter((d) => d.requires_acknowledgement && ACCOUNT_OPENING_STEPS.includes(d.step))
+        const shown = r.data.filter((d) => d.requires_acknowledgement && (d.kind === 'html' || ACCOUNT_OPENING_STEPS.includes(d.step)))
         // Bluum requires the margin disclosure to be acknowledged on every
         // account, even cash-only ones, but lists the document itself under a
         // later step with no tick box. Show it here, with a tick box, and send
@@ -267,7 +267,7 @@ export default function Onboarding() {
           await api.account.accept(rest.map((d) => ({ disclosure_id: d.id, version: d.version, accepted_at: accepted[d.id] })))
         }
       } else {
-        await api.account.accept(disclosures.map((d) => ({ disclosure_id: d.id, version: d.version, accepted_at: accepted[d.id] })))
+        await api.account.accept(ticked.map((d) => ({ disclosure_id: d.id, version: d.version, accepted_at: accepted[d.id] })))
       }
       await refresh()
       setStep(5)
@@ -295,7 +295,15 @@ export default function Onboarding() {
     }
   }
 
-  const allAccepted = disclosures?.length ? disclosures.every((d) => accepted[d.id]) : false
+  // Hosted terms (the USD wallet) are accepted on the partner's page, not by a tick box.
+  const ticked = (disclosures || []).filter((d) => d.kind !== 'html')
+  const hosted = (disclosures || []).filter((d) => d.kind === 'html')
+  const allAccepted = ticked.length ? ticked.every((d) => accepted[d.id]) : false
+  function openHosted(d) {
+    const to = new URL(d.url, window.location.origin)
+    to.searchParams.set('redirect_uri', `${window.location.origin}/open-account/bridge-return`)
+    window.location.assign(to.toString())
+  }
   const inv = account?.investor
   const toggleFunding = (v) =>
     set('funding_source', f.funding_source.includes(v) ? f.funding_source.filter((x) => x !== v) : [...f.funding_source, v])
@@ -469,13 +477,13 @@ export default function Onboarding() {
                 These are shown exactly as Bluum Finance provides them. Please read each one. We record the time you
                 agree to each.
               </p>
-              <DisclosureList disclosures={disclosures} accepted={accepted} onToggle={toggle} />
+              <DisclosureList disclosures={disclosures} accepted={accepted} onToggle={toggle} onOpenHosted={openHosted} />
               <ErrorNote error={error} />
               <div className="wrap" style={{ marginTop: 16 }}>
                 {!user?.has_investor && <button type="button" className="btn btn-outline" onClick={() => setStep(3)}>Back</button>}
-                <button className="btn btn-primary" disabled={busy || !allAccepted}>
+                {(ticked.length > 0 || hosted.length === 0) && <button className="btn btn-primary" disabled={busy || !allAccepted}>
                   {busy ? 'Opening your account…' : user?.has_investor ? 'I agree, continue' : 'I agree, open my account'}
-                </button>
+                </button>}
               </div>
             </form>
           )}

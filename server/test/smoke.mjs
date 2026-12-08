@@ -124,7 +124,7 @@ const outstanding = await step('the outstanding disclosures are listed', () =>
 if (outstanding?.data?.length) {
   await step('the disclosures are accepted', () =>
     call('POST', '/api/account/disclosures/accept', {
-      acceptances: outstanding.data.map((d) => ({ disclosure_id: d.id, version: d.version })),
+      acceptances: outstanding.data.map((d) => ({ disclosure_id: d.id, version: d.version, ...(d.kind === 'html' ? { signed_agreement_id: 'sample-signature-0001' } : {}) })),
     }),
   )
 }

@@ -143,6 +143,19 @@ const DISCLOSURES = [
   disclosure({ id: 'extended_hours_ack', title: 'Extended hours trading', step: 'step_extended_hours', text: `${SAMPLE} Extended hours carry lower liquidity and wider spreads.` }),
 ]
 
+// The USD wallet terms are not in the public catalogue. Bluum lists them as
+// outstanding for an investor, as an html page with a single-use address. The
+// customer accepts on Bridge's page, which sends back a signed_agreement_id.
+const BRIDGE_TERMS = disclosure({
+  id: 'bridge_wallet_tos',
+  title: 'USD wallet terms of service',
+  source: 'bluum',
+  version: '2026-rev-1',
+  kind: 'html',
+  step: 'platform_signup',
+  text: undefined,
+})
+
 // Bluum's onboarding routes: us for US tax residents, international for the rest.
 const routeMatches = (d, route) => !route || route === 'all' || d.route === 'all' || d.route === route
 
@@ -942,6 +955,7 @@ on('GET', /^\/investors\/(inv_[^/]+)\/disclosures\/outstanding$/, (m, { query })
   let pool = DISCLOSURES.filter((d) => d.requires_acknowledgement)
   pool = query?.step ? pool.filter((d) => d.step === query.step) : pool.filter((d) => !productSteps.includes(d.step))
   pool = pool.filter((d) => routeMatches(d, query?.route))
+  if (!query?.step) pool = [...pool, { ...BRIDGE_TERMS, url: `/sample-bridge?session=${id('brs')}` }]
   return list(pool.filter((d) => accepted.get(d.id) !== d.version))
 })
 on('GET', /^\/investors\/(inv_[^/]+)\/disclosures\/acceptances$/, (m, { query }) => {
@@ -953,7 +967,7 @@ on('GET', /^\/investors\/(inv_[^/]+)\/disclosures\/acceptances$/, (m, { query })
 on('POST', /^\/investors\/(inv_[^/]+)\/disclosures\/acceptances$/, (m, { body }) => {
   requireInvestor(m[1])
   if (!body?.disclosure_id) throw badField('disclosure_id', 'disclosure_id is required.')
-  const d = DISCLOSURES.find((x) => x.id === body.disclosure_id)
+  const d = [...DISCLOSURES, BRIDGE_TERMS].find((x) => x.id === body.disclosure_id)
   if (!d) throw mockError(404, 'BLUM-404-004', 'No such disclosure.')
   if (d.kind === 'html' && !body.signed_agreement_id) throw badField('signed_agreement_id', 'signed_agreement_id is required for html disclosures.')
   const acceptance = {

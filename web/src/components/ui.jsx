@@ -250,10 +250,17 @@ export function RegulatedText({ text: original, links = [], full = false }) {
   return <div className={full ? 'disclosure-text full' : 'disclosure-text'}>{parts}</div>
 }
 
-export function DisclosureList({ disclosures, accepted, onToggle }) {
+export function DisclosureList({ disclosures, accepted, onToggle, onOpenHosted }) {
   return (
     <div className="stack">
-      {disclosures.map((d) => (
+      {disclosures.map((d) => d.kind === 'html' && onOpenHosted ? (
+        <div key={d.id} style={{ background: 'var(--panel)', borderRadius: 8, padding: 16 }}>
+          <h3 style={{ marginBottom: 8 }}>{d.title || d.id}</h3>
+          {d.text && <RegulatedText text={d.text} links={d.links} />}
+          <p className="small muted">These terms are with our wallet partner. You will open their page, accept there, and come straight back.</p>
+          <button type="button" className="btn btn-primary" onClick={() => onOpenHosted(d)}>Read and accept the terms</button>
+        </div>
+      ) : (
         <div key={d.id}>
           <h3 style={{ marginBottom: 8 }}>{d.title || d.id}</h3>
           {d.text && <RegulatedText text={d.text} links={d.links} />}
