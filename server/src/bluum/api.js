@@ -179,9 +179,29 @@ export const withdrawals = {
 // ---------------------------------------------------------------------------
 // Assets and prices. Asset ids are raw UUIDs; the path uses the symbol.
 // ---------------------------------------------------------------------------
+// Bluum takes one asset class per request ("equity,etf" is refused with BLUM-400-013), so a list of
+// classes is asked for one at a time and joined. Same asset twice is shown once.
+async function byClass(path, query) {
+  const classes = String(query?.class || '').split(',').map((s) => s.trim()).filter(Boolean)
+  if (classes.length <= 1) return call({ method: 'GET', path, query })
+  const results = await Promise.allSettled(classes.map((c) => call({ method: 'GET', path, query: { ...query, class: c } })))
+  const good = results.filter((r) => r.status === 'fulfilled').map((r) => r.value)
+  if (!good.length) throw results[0].reason
+  const seen = new Set()
+  const data = []
+  for (const part of good) {
+    for (const a of part.data || []) {
+      const key = a.id || a.symbol
+      if (!seen.has(key)) { seen.add(key); data.push(a) }
+    }
+  }
+  const max = Number(query?.limit) || data.length
+  return { ...good[0], data: data.slice(0, max), has_more: good.some((p) => p.has_more) }
+}
+
 export const assets = {
-  list: (query) => call({ method: 'GET', path: '/assets', query }),
-  search: (query) => call({ method: 'GET', path: '/assets/search', query }),
+  list: (query) => byClass('/assets', query),
+  search: (query) => byClass('/assets/search', query),
   // No price fields, so it is the cheapest search for a picker.
   searchUniverse: (query) => call({ method: 'GET', path: '/assets/universe/search', query }),
   batch: (symbols) => call({ method: 'GET', path: '/assets/batch', query: { symbols } }),

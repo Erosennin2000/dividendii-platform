@@ -62,6 +62,14 @@ const EMPLOYMENT = [
 // The agreement steps Bluum shows when opening an account.
 const ACCOUNT_OPENING_STEPS = ['step_7_w8_certification', 'step_9_broker_agreements', 'platform_signup']
 
+// Which agreements this customer has to sign here: the ones that need a tick (or a hosted page),
+// for the account-opening steps, on the customer's own route. The page list and the "is anything
+// left" check both use this, so they can never disagree.
+const needsSigning = (d, route) =>
+  Boolean(d.requires_acknowledgement) &&
+  (!d.route || d.route === 'all' || d.route === route) &&
+  (d.kind === 'html' || ACCOUNT_OPENING_STEPS.includes(d.step))
+
 const STEPS = ['About you', 'Address', 'Your finances', 'Affiliations', 'Agreements', 'Identity']
 
 const rangeFrom = (v) => {
@@ -164,10 +172,11 @@ export default function Onboarding() {
   const needsCompany = f.is_control_person === true || f.is_affiliated_exchange_or_finra === true
 
   // Pick up where the customer left off rather than starting again.
+  const stillToSign = (account?.outstanding_disclosures || []).filter((d) => needsSigning(d, route)).length
   useEffect(() => {
     if (!user?.has_investor) return
-    setStep(account?.outstanding_disclosures?.length ? 4 : 5, true)
-  }, [user?.has_investor, account?.outstanding_disclosures?.length, setStep])
+    setStep(stillToSign ? 4 : 5, true)
+  }, [user?.has_investor, stillToSign, setStep])
 
   // The agreements, as Bluum words them, for this customer's route.
   useEffect(() => {
@@ -176,7 +185,7 @@ export default function Onboarding() {
     const load = user?.has_investor ? api.account.outstanding(undefined, route) : api.account.disclosures({ route })
     load
       .then((r) => {
-        const shown = r.data.filter((d) => d.requires_acknowledgement && (d.kind === 'html' || ACCOUNT_OPENING_STEPS.includes(d.step)))
+        const shown = r.data.filter((d) => needsSigning(d, route))
         // Bluum requires the margin disclosure to be acknowledged on every
         // account, even cash-only ones, but lists the document itself under a
         // later step with no tick box. Show it here, with a tick box, and send

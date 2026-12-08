@@ -26,7 +26,17 @@ export function BridgeReturn() {
       .accept([{ disclosure_id: 'bridge_wallet_tos', accepted_at: new Date().toISOString(), signed_agreement_id: id }])
       .then(() => refresh())
       .then(() => navigate('/open-account', { replace: true }))
-      .catch(setError)
+      .catch((e) =>
+        // Bluum sometimes fails to record it even though the wallet partner has it. If the terms are no
+        // longer on the list of things to sign, carry on instead of showing an error.
+        api.account
+          .outstanding()
+          .then((r) => {
+            if ((r.data || []).some((d) => d.id === 'bridge_wallet_tos')) return setError(e)
+            return refresh().then(() => navigate('/open-account', { replace: true }))
+          })
+          .catch(() => setError(e)),
+      )
   }, [id, refresh, navigate])
 
   if (!id) {
